@@ -47,5 +47,20 @@ for (const vp of VIEWPORTS) {
       () => document.documentElement.scrollWidth > window.innerWidth,
     )
     expect(monitorOverflow).toBe(false)
+
+    await page.goto('/amr')
+    await expect(page.getByRole('heading', { name: 'AMR Analysis' })).toBeVisible()
+    const amrOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    )
+    expect(amrOverflow).toBe(false)
   })
 }
+
+test('opens AMR Evidence Drawer from /amr and closes with Escape', async ({ page }) => {
+  await page.goto('/amr')
+  await page.getByText('blaCTX-M-15').click()
+  await expect(page.getByRole('dialog', { name: /AMR Evidence/i })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: /AMR Evidence/i })).toBeHidden()
+})
