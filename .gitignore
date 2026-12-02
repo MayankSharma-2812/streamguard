@@ -1,9 +1,9 @@
 # Local sequencing data, reference databases, and generated artifacts
-data/
-references/
-.cache/
-artifacts/
-logs/
+/data/
+/references/
+/.cache/
+/artifacts/
+/logs/
 *.fastq
 *.fastq.gz
 *.fq
