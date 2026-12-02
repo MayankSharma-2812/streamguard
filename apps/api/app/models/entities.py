@@ -332,3 +332,34 @@ class QcSummary(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class TaxonomySummary(Base):
+    """Typed per-batch taxonomy classification summary (no raw read sequences)."""
+
+    __tablename__ = "taxonomy_summaries"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    sample_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("read_batches.id", ondelete="CASCADE"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    database_release: Mapped[str] = mapped_column(String(120), nullable=False)
+    database_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    classified_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    unclassified_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    ambiguous_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    taxa_counts_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonType, default=list, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )

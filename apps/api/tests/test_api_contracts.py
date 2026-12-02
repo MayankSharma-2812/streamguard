@@ -171,4 +171,4 @@ def test_error_envelope_and_analysis_availability(client):
     ).json()
     tax = client.get(f"/api/v1/samples/{s['id']}/taxonomy")
     assert tax.status_code == 200
-    assert tax.json()["status"] == "not_configured"
+    assert tax.json()["status"] in ("not_configured", "tool_unavailable")

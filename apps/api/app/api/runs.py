@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -9,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+from app.adapters.taxonomy import Kraken2Adapter
 from app.core.config import settings
 from app.core.errors import ApiError
 from app.db.session import get_db
@@ -21,6 +23,7 @@ from app.models.entities import (
     ReadBatch,
     Sample,
     SequencingRun,
+    TaxonomySummary,
 )
 from app.schemas.contracts import (
     AlertAcknowledgeRequest,
@@ -37,6 +40,8 @@ from app.schemas.contracts import (
     RunManifestRead,
     RunQcSummaryRead,
     RunRead,
+    SampleTaxonomyRead,
+    ToolHealthRead,
 )
 from app.schemas.research import SampleRead
 from app.services.artifacts import register_local_artifact
@@ -326,14 +331,74 @@ def get_run_qc(run_id: uuid.UUID, db: DbSession) -> RunQcSummaryRead:
     )
 
 
-@router.get("/samples/{sample_id}/taxonomy", response_model=AnalysisAvailabilityRead)
-def get_sample_taxonomy(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+@router.get("/samples/{sample_id}/taxonomy", response_model=SampleTaxonomyRead)
+def get_sample_taxonomy(sample_id: uuid.UUID, db: DbSession) -> SampleTaxonomyRead:
     _get_sample_or_404(db, sample_id)
-    return AnalysisAvailabilityRead(
-        stage="taxonomy",
-        status="not_configured",
-        reason="Taxonomy adapter is implemented in Prompt 11.",
+    rows = list(db.scalars(select(TaxonomySummary).where(TaxonomySummary.sample_id == sample_id)))
+    if not rows:
+        status_check, _ver, reason = Kraken2Adapter().check_availability()
+        mapped: str = "tool_unavailable" if status_check == "tool_unavailable" else "not_configured"
+        return SampleTaxonomyRead(
+            sample_id=sample_id,
+            status=mapped,  # type: ignore[arg-type]
+            reason=reason,
+        )
+
+    merged: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        for t in r.taxa_counts_json:
+            key = (str(t["taxon_id"]), str(t["supported_rank"]))
+            if key not in merged:
+                merged[key] = dict(t)
+            else:
+                merged[key]["read_count"] += int(t["read_count"])
+
+    return SampleTaxonomyRead(
+        sample_id=sample_id,
+        status="available",
+        reason="Aggregated from completed taxonomy batches",
+        tool_name=rows[-1].tool_name,
+        tool_version=rows[-1].tool_version,
+        database_release=rows[-1].database_release,
+        classified_reads=sum(r.classified_reads for r in rows),
+        unclassified_reads=sum(r.unclassified_reads for r in rows),
+        ambiguous_reads=sum(r.ambiguous_reads for r in rows),
+        taxa=list(merged.values()),
     )
+
+
+@router.get("/references/tools", response_model=list[ToolHealthRead])
+def list_reference_tools() -> list[ToolHealthRead]:
+    k2_status, k2_ver, k2_reason = Kraken2Adapter().check_availability()
+    k2_mapped = (
+        "available"
+        if k2_status == "completed"
+        else ("tool_unavailable" if k2_status == "tool_unavailable" else "not_configured")
+    )
+    mm2_exe = shutil.which("minimap2")
+    return [
+        ToolHealthRead(
+            name="fastq-replay-adapter",
+            kind="tool",
+            version="0.1.0",
+            status="available",
+            detail="Built-in bounded FASTQ/gzip parser",
+        ),
+        ToolHealthRead(
+            name="kraken2",
+            kind="tool",
+            version=k2_ver,
+            status=k2_mapped,  # type: ignore[arg-type]
+            detail=k2_reason,
+        ),
+        ToolHealthRead(
+            name="minimap2",
+            kind="tool",
+            version="installed" if mm2_exe else "not installed",
+            status="available" if mm2_exe else "tool_unavailable",
+            detail="Long-read aligner for AMR candidate evidence",
+        ),
+    ]
 
 
 @router.get("/samples/{sample_id}/amr-findings", response_model=AnalysisAvailabilityRead)
