@@ -192,4 +192,4 @@ Contributions follow a strict **pull-request-first** workflow on `main`. See [`C
 
 ## License
 
-License status: **Not yet selected** (pending maintainer decision). No open-source license has been applied yet.
+This project is licensed under the [MIT License](LICENSE).
