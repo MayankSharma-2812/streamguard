@@ -39,6 +39,7 @@ from app.schemas.contracts import (
 from app.schemas.research import SampleRead
 from app.services.artifacts import register_local_artifact
 from app.services.events import emit_run_event, list_events_after, to_event_envelope
+from app.services.replay import replay_run_batches
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -167,6 +168,19 @@ def start_replay(run_id: uuid.UUID, payload: ReplayRequest, db: DbSession) -> Ru
         source_mode="simulated_replay",
         payload={"status": run.status, "replay_speed_factor": payload.replay_speed_factor},
     )
+
+    artifact = db.scalar(select(InputArtifact).where(InputArtifact.run_id == run.id))
+    if artifact is not None:
+        replay_run_batches(
+            db,
+            run,
+            artifact,
+            batch_size_reads=payload.batch_size_reads,
+            replay_speed_factor=payload.replay_speed_factor,
+            start_read_index=payload.start_read_index,
+            end_read_index=payload.end_read_index,
+        )
+
     return RunRead.model_validate(run)
 
 
