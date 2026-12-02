@@ -1,0 +1,224 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Shared Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install validation tools
+        run: python -m pip install --no-cache-dir jsonschema pyyaml
+
+      - name: Validate JSON Schemas
+        run: |
+          python - <<'PY'
+          import glob, json
+          from jsonschema import Draft202012Validator
+
+          schemas = glob.glob("schemas/**/*.schema.json", recursive=True) + glob.glob("packages/schemas/**/*.schema.json", recursive=True)
+          assert schemas, "No schema files found"
+          for path in sorted(schemas):
+              with open(path, encoding="utf-8") as f:
+                  data = json.load(f)
+              Draft202012Validator.check_schema(data)
+              print(f"Valid schema: {path}")
+          PY
+
+      - name: Validate YAML configs
+        run: |
+          python - <<'PY'
+          import glob, yaml
+
+          files = glob.glob(".github/**/*.yml", recursive=True) + glob.glob(".github/**/*.yaml", recursive=True)
+          for path in sorted(files):
+              with open(path, encoding="utf-8") as f:
+                  yaml.safe_load(f)
+              print(f"Valid YAML: {path}")
+          PY
+
+      - name: Check for forbidden tracked files (.env or raw sequencing data)
+        run: |
+          forbidden=$(git ls-files | grep -E '(^|/)\.env(\.|$)|\.(fastq|fq|pod5|fast5|bam|fasta|fa|fna)(\.gz)?$' | grep -v '\.env\.example$' || true)
+          if [ -n "$forbidden" ]; then
+            echo "Forbidden files tracked in git:"
+            echo "$forbidden"
+            exit 1
+          fi
+          echo "No forbidden files tracked."
+
+      - name: Check internal Markdown links
+        run: |
+          python - <<'PY'
+          import os, re, glob
+
+          md_files = ["README.md"] + sorted(glob.glob("docs/**/*.md", recursive=True))
+          link_re = re.compile(r'\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)')
+          missing = []
+          for md in md_files:
+              base = os.path.dirname(md)
+              with open(md, encoding="utf-8") as f:
+                  text = f.read()
+              for target in link_re.findall(text):
+                  if target.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  resolved = os.path.normpath(os.path.join(base, target))
+                  if not os.path.exists(resolved):
+                      missing.append(f"{md} -> {target} (resolved: {resolved})")
+          if missing:
+              print("Broken internal links:")
+              for m in missing:
+                  print(" ", m)
+              exit(1)
+          print(f"Checked {len(md_files)} markdown files; all internal links valid.")
+          PY
+
+  frontend:
+    name: Frontend (apps/web)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Detect frontend project
+        id: detect
+        run: |
+          if [ -f apps/web/package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "apps/web/package.json not present yet; skipping frontend checks."
+          fi
+
+      - name: Set up Node.js
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Lint
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npm run lint
+
+      - name: Typecheck
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npm run typecheck
+
+      - name: Unit tests
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npm test -- --run
+
+      - name: Build production bundle
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/web
+        run: npm run build
+
+  backend:
+    name: Backend (apps/api)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Detect backend project
+        id: detect
+        run: |
+          if [ -f apps/api/pyproject.toml ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "apps/api/pyproject.toml not present yet; skipping backend checks."
+          fi
+
+      - name: Set up Python
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            python -m pip install -r requirements.txt
+          else
+            python -m pip install -e ".[dev]"
+          fi
+
+      - name: Ruff format check
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/api
+        run: ruff format --check .
+
+      - name: Ruff lint
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/api
+        run: ruff check .
+
+      - name: Typecheck (if mypy configured)
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/api
+        run: |
+          if python -c "import mypy" 2>/dev/null; then
+            mypy .
+          else
+            echo "mypy not installed; skipping."
+          fi
+
+      - name: Run pytest
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: apps/api
+        run: pytest
+
+  docker:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build Dockerfiles if present
+        run: |
+          dockerfiles=$(find infra apps -name 'Dockerfile*' 2>/dev/null || true)
+          if [ -z "$dockerfiles" ]; then
+            echo "No Dockerfiles present yet; skipping Docker build check."
+            exit 0
+          fi
+          for df in $dockerfiles; do
+            echo "Building $df..."
+            docker build -f "$df" "$(dirname "$df")"
+          done

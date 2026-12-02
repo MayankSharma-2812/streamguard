@@ -1,0 +1,33 @@
+name: Feature Request
+description: Propose a new capability or enhancement for StreamGuard
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Need
+      description: What research or engineering problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, API/UI surface, or workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope & Non-Goals
+      description: What should explicitly be excluded to keep this focused?
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: How will we verify this feature works and is scientifically sound?
+    validations:
+      required: true

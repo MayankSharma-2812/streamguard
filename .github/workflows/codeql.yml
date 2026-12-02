@@ -1,0 +1,62 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            pattern: "*.py"
+          - language: javascript-typescript
+            pattern: "*.ts,*.tsx,*.js,*.jsx"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check for ${{ matrix.language }} source files
+        id: detect
+        run: |
+          if [ "${{ matrix.language }}" = "python" ]; then
+            count=$(find . -name '*.py' -not -path './.git/*' | wc -l)
+          else
+            count=$(find . \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \) -not -path './.git/*' | wc -l)
+          fi
+          if [ "$count" -gt 0 ]; then
+            echo "has_code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_code=false" >> "$GITHUB_OUTPUT"
+            echo "No ${{ matrix.language }} source files present yet; skipping CodeQL analysis."
+          fi
+
+      - name: Initialize CodeQL
+        if: steps.detect.outputs.has_code == 'true'
+        uses: github/codeql-action/init@38112626f97ac1fd7acf3df7ebca51f4677c1b38 # codeql-bundle-v2.27.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        if: steps.detect.outputs.has_code == 'true'
+        uses: github/codeql-action/analyze@38112626f97ac1fd7acf3df7ebca51f4677c1b38 # codeql-bundle-v2.27.6
+        with:
+          category: "/language:${{ matrix.language }}"

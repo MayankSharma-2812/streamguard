@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://streamguard.local/schemas/event-envelope.schema.json",
+  "title": "StreamGuard Event Envelope",
+  "type": "object",
+  "required": ["event_id", "event_type", "occurred_at", "run_id", "sequence", "source_mode", "payload", "schema_version"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "event_type": {"type": "string", "minLength": 1},
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "run_id": {"type": "string", "format": "uuid"},
+    "sample_id": {"type": ["string", "null"], "format": "uuid"},
+    "batch_id": {"type": ["string", "null"], "format": "uuid"},
+    "sequence": {"type": "integer", "minimum": 0},
+    "source_mode": {"enum": ["file_import", "simulated_replay", "instrument_feed"]},
+    "payload": {"type": "object"},
+    "schema_version": {"type": "string"}
+  },
+  "additionalProperties": false
+}

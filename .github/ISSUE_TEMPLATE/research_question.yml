@@ -1,0 +1,54 @@
+name: Research Question
+description: Propose or track a biological/bioinformatics research question or validation experiment
+title: "[Research]: "
+labels: ["research"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Biological Research Question
+      description: State the specific biological or surveillance question being investigated.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Existing Evidence
+      description: Summarize prior literature, baseline observations, or reference methods.
+    validations:
+      required: true
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis
+      description: State the testable hypothesis clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: dataset
+    attributes:
+      label: Dataset
+      description: Specify public accessions (e.g., PRJNA804004, PRJNA1216731), mock communities, or synthetic fixtures. Never paste raw sequencing data or sensitive metadata.
+    validations:
+      required: true
+  - type: textarea
+    id: methodology
+    attributes:
+      label: Proposed Methodology
+      description: Describe pipeline stages, tool/database versions, parameters, and controls.
+    validations:
+      required: true
+  - type: textarea
+    id: evaluation
+    attributes:
+      label: Evaluation Criteria
+      description: Define measurable metrics, ground-truth comparisons, and thresholds.
+    validations:
+      required: true
+  - type: textarea
+    id: limitations
+    attributes:
+      label: Potential Limitations
+      description: Note confounders, host-gene linkage ambiguity, sample bias, or platform limits.
+    validations:
+      required: true
