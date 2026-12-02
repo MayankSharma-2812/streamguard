@@ -4,7 +4,7 @@ Thank you for your interest in StreamGuard. This project follows a strict **pull
 
 ## Before You Start
 
-1. Read `AGENTS.md` and the relevant specification files in `docs/`.
+1. Read `README.md` and review the relevant module in `apps/api/` or `apps/web/`.
 2. Check existing issues and pull requests to avoid duplicate work.
 3. Never commit raw sequencing data (`FASTQ`, `POD5`, `FAST5`, `BAM`, `FASTA`), `.env` files, or credentials.
 

@@ -37,7 +37,7 @@
 
 ## Documentation Updates
 
-<!-- List docs updated (e.g., docs/17_DECISIONS.md, README.md, CHANGELOG.md) or write "None required". -->
+<!-- List docs updated (e.g., README.md, CHANGELOG.md) or write "None required". -->
 
 ---
 
