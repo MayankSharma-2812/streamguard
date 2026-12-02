@@ -1,6 +1,5 @@
 import {
   Activity,
-  AlertTriangle,
   Bell,
   Database,
   Dna,
@@ -9,18 +8,22 @@ import {
   LayoutDashboard,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   ShieldAlert,
   Sun,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useTheme } from '@/app/theme-provider'
-import { SourceModeBadge } from '@/components/data-display/status-badges'
+import { ConnectionStatus, SourceModeBadge } from '@/components/data-display/status-badges'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { WORKSPACES } from '@/lib/fixtures'
 import { cn } from '@/lib/utils'
+import { useShellStore } from '@/stores/shell-store'
 
 interface NavItem {
   label: string
@@ -41,30 +44,40 @@ const NAV_ITEMS: NavItem[] = [
 ]
 
 export function AppShell() {
-  const [mobileOpen, setMobileOpen] = useState(false)
+  const {
+    sidebarCollapsed,
+    mobileDrawerOpen,
+    selectedWorkspace,
+    toggleSidebarCollapsed,
+    setMobileDrawerOpen,
+    setSelectedWorkspace,
+  } = useShellStore()
   const { theme, toggleTheme } = useTheme()
 
   useEffect(() => {
-    if (!mobileOpen) return
+    if (!mobileDrawerOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileOpen(false)
+      if (e.key === 'Escape') setMobileDrawerOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [mobileOpen])
+  }, [mobileDrawerOpen, setMobileDrawerOpen])
 
-  const navContent = (
-    <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-1 px-3 py-3">
+  const renderNav = (collapsed: boolean) => (
+    <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-1 px-2.5 py-3">
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon
         return (
           <NavLink
             key={item.to}
             to={item.to}
-            onClick={() => setMobileOpen(false)}
+            title={collapsed ? item.label : undefined}
+            aria-label={collapsed ? item.label : undefined}
+            onClick={() => setMobileDrawerOpen(false)}
             className={({ isActive }) =>
               cn(
                 'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                collapsed && 'justify-center px-2',
                 isActive
                   ? 'bg-surface-muted text-primary'
                   : 'text-foreground hover:bg-surface-muted',
@@ -72,7 +85,7 @@ export function AppShell() {
             }
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{item.label}</span>
+            {!collapsed && <span>{item.label}</span>}
           </NavLink>
         )
       })}
@@ -89,26 +102,55 @@ export function AppShell() {
       </a>
 
       {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex">
-        <div className="flex h-13 items-center gap-2 border-b border-border px-4">
-          <Dna className="h-5 w-5 text-primary" aria-hidden="true" />
-          <span className="text-sm font-semibold tracking-tight">StreamGuard</span>
-          <Badge tone="neutral" className="ml-auto font-mono text-[11px]">
-            v0.1
-          </Badge>
+      <aside
+        className={cn(
+          'hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] lg:flex',
+          sidebarCollapsed ? 'w-16' : 'w-60',
+        )}
+      >
+        <div className="flex h-13 items-center justify-between gap-2 border-b border-border px-3">
+          {!sidebarCollapsed && (
+            <div className="flex items-center gap-2 pl-1">
+              <Dna className="h-5 w-5 text-primary" aria-hidden="true" />
+              <span className="text-sm font-semibold tracking-tight">StreamGuard</span>
+              <Badge tone="neutral" className="font-mono text-[11px]">
+                v0.1
+              </Badge>
+            </div>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={toggleSidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            )}
+          </Button>
         </div>
-        {navContent}
-        <div className="border-t border-border p-3 text-xs text-muted-foreground">
-          Local research prototype. Not for clinical diagnosis.
-        </div>
+        {renderNav(sidebarCollapsed)}
+        {!sidebarCollapsed && (
+          <div className="border-t border-border p-3 text-xs text-muted-foreground">
+            Local research prototype. Not for clinical diagnosis.
+          </div>
+        )}
       </aside>
 
       {/* Mobile / Tablet Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-40 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
             className="fixed inset-0 bg-foreground/25"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => setMobileDrawerOpen(false)}
             aria-hidden="true"
           />
           <aside className="relative z-50 flex w-64 flex-col border-r border-border bg-surface">
@@ -117,13 +159,13 @@ export function AppShell() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setMobileOpen(false)}
+                onClick={() => setMobileDrawerOpen(false)}
                 aria-label="Close navigation menu"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
-            {navContent}
+            {renderNav(false)}
           </aside>
         </div>
       )}
@@ -136,23 +178,32 @@ export function AppShell() {
               variant="ghost"
               size="sm"
               className="lg:hidden"
-              onClick={() => setMobileOpen(true)}
+              onClick={() => setMobileDrawerOpen(true)}
               aria-label="Open navigation menu"
-              aria-expanded={mobileOpen}
+              aria-expanded={mobileDrawerOpen}
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </Button>
-            <span className="text-xs font-medium text-muted-foreground">
-              Workspace: <strong className="text-foreground">local-research</strong>
-            </span>
+            <label htmlFor="workspace-select" className="text-xs font-medium text-muted-foreground">
+              Workspace:
+            </label>
+            <select
+              id="workspace-select"
+              value={selectedWorkspace}
+              onChange={(e) => setSelectedWorkspace(e.target.value)}
+              className="rounded-md border border-border bg-surface-muted px-2 py-1 text-xs font-medium text-foreground"
+            >
+              {WORKSPACES.map((ws) => (
+                <option key={ws} value={ws}>
+                  {ws}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <SourceModeBadge mode="demo_data" />
-            <Badge tone="neutral" title="Backend API is not connected in this UI foundation phase">
-              <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-              <span>API: Disconnected</span>
-            </Badge>
+            <ConnectionStatus state="disconnected" />
             <Button
               variant="secondary"
               size="sm"
@@ -178,7 +229,7 @@ export function AppShell() {
           role="status"
           className="border-b border-warning-border bg-warning-surface px-4 py-1.5 text-xs font-medium text-warning"
         >
-          UI Foundation Shell — Backend API and sequencing workers are not connected yet. No live metrics are displayed.
+          DEMO DATA — Typed fixture adapters active. Backend API and sequencing workers are not connected yet.
         </div>
 
         <main id="main-content" className="flex-1" tabIndex={-1}>
