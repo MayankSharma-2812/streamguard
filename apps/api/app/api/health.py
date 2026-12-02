@@ -13,12 +13,14 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 @router.get("/health")
+@router.get("/api/v1/health")
 def health() -> dict[str, str]:
     """Liveness check confirming the API process is running."""
     return {"status": "ok", "environment": settings.app_env}
 
 
 @router.get("/ready")
+@router.get("/api/v1/ready")
 def readiness(response: Response, db: DbSession) -> dict[str, str]:
     """Readiness check verifying PostgreSQL and Redis connectivity."""
     db_status = "ok"
