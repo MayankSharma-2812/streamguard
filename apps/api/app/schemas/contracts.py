@@ -259,3 +259,65 @@ class BenchmarkResultRead(BaseModel):
     uncertainty_json: dict[str, Any]
     limitations: str | None
     created_at: datetime
+
+
+class VariantObservationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    run_id: uuid.UUID
+    sample_id: uuid.UUID
+    batch_id: uuid.UUID | None
+    reference_accession: str
+    reference_version: str
+    position: int
+    ref_allele: str
+    alt_allele: str
+    depth: int
+    ref_count: int
+    alt_count: int
+    allele_frequency: float | None
+    mean_base_quality: float | None
+    mean_mapping_quality: float | None
+    forward_alt_count: int
+    reverse_alt_count: int
+    read_ids_json: list[str]
+    phasing_linkage_json: dict[str, Any]
+    callability_status: str
+    filter_status: str
+    uncertainty_note: str
+    tool_name: str
+    tool_version: str
+    created_at: datetime
+
+
+class SampleVariantsRead(BaseModel):
+    sample_id: uuid.UUID
+    status: Literal["available", "not_configured", "tool_unavailable"]
+    reason: str
+    variants: list[VariantObservationRead] = Field(default_factory=list)
+
+
+class StrainRefinementResultRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    run_id: uuid.UUID
+    sample_id: uuid.UUID
+    tool_name: str
+    tool_version: str
+    assembly_artifact_uri: str
+    assembly_checksum: str
+    status: str
+    haplotype_count: int | None
+    strains_json: list[dict[str, Any]]
+    caveats_json: dict[str, Any]
+    created_at: datetime
+
+
+class SampleStrainEstimatesRead(BaseModel):
+    sample_id: uuid.UUID
+    status: Literal["available", "not_configured", "tool_unavailable"]
+    reason: str
+    refinement_mode: str = "offline_assembly_only"
+    estimates: list[StrainRefinementResultRead] = Field(default_factory=list)

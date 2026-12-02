@@ -59,3 +59,12 @@ Keep each decision short and update this file when the implementation diverges f
 - NCBI AMRFinderPlus targets assembled nucleotide contigs/genomes rather than raw ONT FASTQ streams.  
 - Raw read alignments cannot establish host-gene linkage (`host_linkage_status = "unlinked"`) or expressed phenotypic resistance.  
 **Consequence:** Confirmatory adapters explicitly reject raw `fastq` inputs, `Minimap2AmrAdapter` reports `tool_unavailable` / `not_configured` when `minimap2` or the reference catalog is absent, and no uncalibrated probability scores are emitted.
+
+
+## ADR-009 — Variant observation callability and offline Strainy assembly boundary (Prompt 14)
+
+**Decision:** Separate per-position variant observation (`VariantObservation`, tracking depth, alleles, base/mapping quality, strand support, read IDs, and explicit `callable`/`low_depth`/`uncallable`/`ambiguous_mapping` states) from offline/periodic strain phasing (`MetaFlyeAssemblyBoundary` + `StrainyAdapter`).  
+**Observed tool boundaries:**  
+- `Strainy` requires a de novo metagenomic assembly (e.g., metaFlye GFA/FASTA) plus long reads for phasing; it is an offline/periodic refinement stage and not a per-read streaming algorithm.  
+- A single minor allele-frequency signal can arise from sequencing error, mapping ambiguity, low depth, or reference bias and must never independently infer a second strain or host linkage.  
+**Consequence:** `StrainyAdapter` explicitly rejects raw `fastq`/`bam`/`pod5` inputs, uncallable/low-depth positions are preserved with `allele_frequency = None` (when depth is 0) or explicit `LOW_DEPTH`/`LOW_QUAL`/`STRAND_BIAS` filters, and `GET /api/v1/references/tools` reports `flye` and `strainy` availability honestly (`tool_unavailable` when absent).
