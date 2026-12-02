@@ -100,8 +100,8 @@ class InputArtifact(Base):
     __tablename__ = "input_artifacts"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    run_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="SET NULL"), nullable=True
     )
     storage_uri: Mapped[str] = mapped_column(String(512), nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -112,7 +112,7 @@ class InputArtifact(Base):
         DateTime(timezone=True), default=utc_now, nullable=False
     )
 
-    run: Mapped["SequencingRun"] = relationship(back_populates="artifacts")
+    run: Mapped["SequencingRun | None"] = relationship(back_populates="artifacts")
 
 
 class ReadBatch(Base):
@@ -274,3 +274,25 @@ class BenchmarkResult(Base):
     )
 
     experiment: Mapped["Experiment"] = relationship(back_populates="benchmarks")
+
+
+class RunEvent(Base):
+    """Persisted outbox event conforming to schemas/event-envelope.schema.json."""
+
+    __tablename__ = "run_events"
+    __table_args__ = (UniqueConstraint("run_id", "sequence", name="uq_run_event_sequence"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    sample_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict, nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(16), default="1.0", nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
