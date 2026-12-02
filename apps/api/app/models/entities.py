@@ -296,3 +296,39 @@ class RunEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class QcSummary(Base):
+    """Typed per-batch QC summary preserving pre-filter and post-filter counts."""
+
+    __tablename__ = "qc_summaries"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("read_batches.id", ondelete="CASCADE"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    profile_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    total_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    accepted_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    rejected_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mean_length: Mapped[float | None] = mapped_column(Float, nullable=True)
+    median_length: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mean_q_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    median_q_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ambiguous_base_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    length_histogram_json: Mapped[dict[str, int]] = mapped_column(
+        JsonType, default=dict, nullable=False
+    )
+    rejection_reasons_json: Mapped[dict[str, int]] = mapped_column(
+        JsonType, default=dict, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
