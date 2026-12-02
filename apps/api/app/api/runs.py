@@ -19,6 +19,7 @@ from app.models.entities import (
     Alert,
     AmrCandidateFinding,
     BenchmarkResult,
+    EvidenceItem,
     Experiment,
     InputArtifact,
     QcSummary,
@@ -35,6 +36,7 @@ from app.schemas.contracts import (
     ArtifactRegisterRequest,
     BatchRead,
     BenchmarkResultRead,
+    EvidenceItemRead,
     ExperimentCreate,
     ExperimentRead,
     ReplayRequest,
@@ -49,6 +51,11 @@ from app.schemas.contracts import (
 from app.schemas.research import SampleRead
 from app.services.artifacts import register_local_artifact
 from app.services.events import emit_run_event, list_events_after, to_event_envelope
+from app.services.evidence_policy import (
+    EvidencePolicy,
+    acknowledge_alert_service,
+    aggregate_run_amr_evidence,
+)
 from app.services.replay import replay_run_batches
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -466,13 +473,40 @@ def get_alert(alert_id: uuid.UUID, db: DbSession) -> AlertRead:
 def acknowledge_alert(
     alert_id: uuid.UUID, payload: AlertAcknowledgeRequest, db: DbSession
 ) -> AlertRead:
-    alert = db.get(Alert, alert_id)
+    alert = acknowledge_alert_service(
+        db,
+        alert_id=alert_id,
+        status_value=payload.status,
+        acknowledged_by=payload.acknowledged_by,
+        note=payload.note,
+    )
     if alert is None:
         raise ApiError("ALERT_NOT_FOUND", f"Alert {alert_id} not found.", status.HTTP_404_NOT_FOUND)
-    alert.acknowledgement_status = payload.status
-    db.commit()
-    db.refresh(alert)
     return AlertRead.model_validate(alert)
+
+
+@router.post("/runs/{run_id}/evaluate-evidence", response_model=list[AlertRead])
+def evaluate_run_evidence(
+    run_id: uuid.UUID, db: DbSession, policy: EvidencePolicy | None = None
+) -> list[AlertRead]:
+    if db.get(SequencingRun, run_id) is None:
+        raise ApiError("RUN_NOT_FOUND", f"Run {run_id} not found.", status.HTTP_404_NOT_FOUND)
+    alerts = aggregate_run_amr_evidence(db, run_id=run_id, policy=policy)
+    return [AlertRead.model_validate(a) for a in alerts]
+
+
+@router.get("/runs/{run_id}/evidence", response_model=list[EvidenceItemRead])
+def list_run_evidence(run_id: uuid.UUID, db: DbSession) -> list[EvidenceItemRead]:
+    if db.get(SequencingRun, run_id) is None:
+        raise ApiError("RUN_NOT_FOUND", f"Run {run_id} not found.", status.HTTP_404_NOT_FOUND)
+    items = list(
+        db.scalars(
+            select(EvidenceItem)
+            .where(EvidenceItem.run_id == run_id)
+            .order_by(EvidenceItem.created_at.asc())
+        )
+    )
+    return [EvidenceItemRead.model_validate(item) for item in items]
 
 
 @router.get("/experiments", response_model=list[ExperimentRead])

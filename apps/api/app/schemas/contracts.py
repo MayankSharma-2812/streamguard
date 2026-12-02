@@ -187,15 +187,43 @@ class AlertRead(BaseModel):
     acknowledgement_status: str
     sample_id: uuid.UUID
     run_id: uuid.UUID
+    subject_key: str
     title: str
     summary: str
+    evidence_item_ids: list[str]
+    missing_evidence_json: list[str]
+    contradictory_evidence_json: list[str]
+    state_history_json: list[dict[str, Any]]
     policy_version: str
+    policy_config_hash: str
+    acknowledged_by: str | None = None
+    acknowledged_at: datetime | None = None
+    acknowledgement_note: str | None = None
     created_at: datetime
     last_evaluated_at: datetime
 
 
 class AlertAcknowledgeRequest(BaseModel):
     status: Literal["acknowledged", "resolved", "dismissed"] = "acknowledged"
+    acknowledged_by: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class EvidenceItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    run_id: uuid.UUID
+    sample_id: uuid.UUID
+    evidence_type: str
+    evidence_state: str
+    source_batch_ids: list[str]
+    pipeline_execution_ids: list[str]
+    reference_ids: list[str]
+    metrics_json: dict[str, Any]
+    caveats_json: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
 
 
 class ExperimentCreate(BaseModel):

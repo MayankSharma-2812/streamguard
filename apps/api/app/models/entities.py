@@ -221,6 +221,17 @@ class Alert(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_item_ids: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
+    subject_key: Mapped[str] = mapped_column(String(200), default="default", nullable=False)
+    missing_evidence_json: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
+    contradictory_evidence_json: Mapped[list[str]] = mapped_column(
+        JsonType, default=list, nullable=False
+    )
+    state_history_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonType, default=list, nullable=False
+    )
+    acknowledged_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledgement_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
     policy_config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
