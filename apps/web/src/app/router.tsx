@@ -2,11 +2,20 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { NotFoundPage, RouteErrorBoundary } from '@/components/feedback/route-error-boundary'
 import { AppShell } from '@/components/layout/app-shell'
 import { AlertDetailPage, AlertsListPage } from '@/features/alerts/alerts-routes'
+import { AmRAnalysisPage } from '@/features/amr/amr-page'
 import { ExperimentDetailPage, ExperimentsListPage } from '@/features/experiments/experiments-routes'
 import { OverviewPage } from '@/features/overview/overview-page'
 import { RouteShellPage } from '@/features/placeholders/route-shell-page'
 import { NewRunPage, RunDetailPage, RunsListPage } from '@/features/runs/runs-routes'
-import { SampleDetailLayout, SamplesListPage, SampleTabShell } from '@/features/samples/samples-routes'
+import {
+  SampleAmrTab,
+  SampleDetailLayout,
+  SampleProvenanceTab,
+  SamplesListPage,
+  SampleSummaryTab,
+  SampleTaxonomyTab,
+  SampleVariantsTab,
+} from '@/features/samples/samples-routes'
 
 export const appRoutes = [
   {
@@ -24,23 +33,16 @@ export const appRoutes = [
         path: 'samples/:sampleId',
         element: <SampleDetailLayout />,
         children: [
-          { index: true, element: <SampleTabShell tabName="Summary" /> },
-          { path: 'taxonomy', element: <SampleTabShell tabName="Taxonomy" /> },
-          { path: 'amr', element: <SampleTabShell tabName="AMR Findings" /> },
-          { path: 'variants', element: <SampleTabShell tabName="Variants" /> },
-          { path: 'provenance', element: <SampleTabShell tabName="Provenance" /> },
+          { index: true, element: <SampleSummaryTab /> },
+          { path: 'taxonomy', element: <SampleTaxonomyTab /> },
+          { path: 'amr', element: <SampleAmrTab /> },
+          { path: 'variants', element: <SampleVariantsTab /> },
+          { path: 'provenance', element: <SampleProvenanceTab /> },
         ],
       },
       {
         path: 'amr',
-        element: (
-          <RouteShellPage
-            title="AMR Analysis"
-            description="Cross-sample antimicrobial resistance sequence evidence and reference alignments."
-            plannedPrompt="Prompt 04"
-            boundaryNote="Detection of an AMR-associated sequence is not proof of expressed phenotypic resistance."
-          />
-        ),
+        element: <AmRAnalysisPage />,
       },
       {
         path: 'strains',

@@ -100,9 +100,73 @@ export const DemoSampleSchema = z.object({
   sampleCode: z.string(),
   sourceType: z.enum(['wastewater', 'mock_community', 'isolate', 'other']),
   workspace: z.string(),
+  locationLabel: z.string(),
+  collectedAt: z.string(),
+  totalReads: z.number().int().nonnegative(),
+  qcPassRatePct: z.number().nonnegative(),
+  latestCheckpoint: z.string(),
+  stagesConfigured: z.object({
+    taxonomy: z.boolean(),
+    amr: z.boolean(),
+    variants: z.boolean(),
+  }),
   isDemoFixture: z.literal(true),
 })
 export type DemoSample = z.infer<typeof DemoSampleSchema>
+
+export const DemoTaxonFindingSchema = z.object({
+  id: z.string(),
+  sampleId: z.string(),
+  taxonName: z.string(),
+  supportedRank: z.enum(['species', 'genus', 'family', 'unclassified']),
+  readCount: z.number().int().nonnegative(),
+  classificationSharePct: z.number().nonnegative(),
+  ambiguityNote: z.string(),
+  databaseVersion: z.string(),
+})
+export type DemoTaxonFinding = z.infer<typeof DemoTaxonFindingSchema>
+
+export const DemoAmrFindingSchema = z.object({
+  id: z.string(),
+  sampleId: z.string(),
+  sampleCode: z.string(),
+  geneName: z.string(),
+  accession: z.string(),
+  resistanceClass: z.string(),
+  mechanism: z.string(),
+  evidenceState: EvidenceStateSchema,
+  identityPct: z.number().nonnegative(),
+  alignedCoveragePct: z.number().nonnegative(),
+  supportingReads: z.number().int().nonnegative(),
+  evidenceLevel: z.enum(['read', 'contig', 'genome', 'isolate']),
+  hostLinkageStatus: z.enum(['unlinked', 'contig_linked', 'isolate_confirmed']),
+  hostLinkageNote: z.string(),
+  toolVersion: z.string(),
+  databaseVersion: z.string(),
+  checkpoint: z.string(),
+  supportingReadIds: z.array(z.string()),
+  missingOrContradictoryNote: z.string(),
+  isDemoFixture: z.literal(true),
+})
+export type DemoAmrFinding = z.infer<typeof DemoAmrFindingSchema>
+
+export const DemoProvenanceRecordSchema = z.object({
+  sampleId: z.string(),
+  inputSha256: z.string(),
+  pipelineVersion: z.string(),
+  executions: z.array(
+    z.object({
+      id: z.string(),
+      stage: z.string(),
+      toolName: z.string(),
+      toolVersion: z.string(),
+      referenceRelease: z.string(),
+      status: OperationalStatusSchema,
+      executedAt: z.string(),
+    }),
+  ),
+})
+export type DemoProvenanceRecord = z.infer<typeof DemoProvenanceRecordSchema>
 
 export const DemoAlertSchema = z.object({
   id: z.string(),
@@ -295,8 +359,164 @@ const DEMO_ACTIVITY: ActivityItem[] = ActivityItemSchema.array().parse([
 ])
 
 const DEMO_SAMPLES = DemoSampleSchema.array().parse([
-  { id: 'demo-sample-001', sampleCode: 'DEMO-WW-01', sourceType: 'wastewater', workspace: 'local-research', isDemoFixture: true },
-  { id: 'demo-sample-002', sampleCode: 'DEMO-ZYMO-01', sourceType: 'mock_community', workspace: 'mock-community-eval', isDemoFixture: true },
+  {
+    id: 'demo-sample-001',
+    sampleCode: 'DEMO-WW-01',
+    sourceType: 'wastewater',
+    workspace: 'local-research',
+    locationLabel: 'Wastewater Region B (coarsened)',
+    collectedAt: '2026-11-18',
+    totalReads: 3000,
+    qcPassRatePct: 96.0,
+    latestCheckpoint: 'b_0010 (2,500 reads)',
+    stagesConfigured: { taxonomy: true, amr: true, variants: false },
+    isDemoFixture: true,
+  },
+  {
+    id: 'demo-sample-002',
+    sampleCode: 'DEMO-ZYMO-01',
+    sourceType: 'mock_community',
+    workspace: 'mock-community-eval',
+    locationLabel: 'Controlled Mock Community',
+    collectedAt: '2026-11-12',
+    totalReads: 5000,
+    qcPassRatePct: 98.2,
+    latestCheckpoint: 'b_0020 (5,000 reads)',
+    stagesConfigured: { taxonomy: true, amr: false, variants: false },
+    isDemoFixture: true,
+  },
+])
+
+const DEMO_TAXONOMY: DemoTaxonFinding[] = DemoTaxonFindingSchema.array().parse([
+  {
+    id: 'tax-1',
+    sampleId: 'demo-sample-001',
+    taxonName: 'Enterobacteriaceae',
+    supportedRank: 'family',
+    readCount: 840,
+    classificationSharePct: 28.0,
+    ambiguityNote: 'Shared k-mers across Escherichia/Klebsiella; family rank supported',
+    databaseVersion: 'demo-k2-ref-2026',
+  },
+  {
+    id: 'tax-2',
+    sampleId: 'demo-sample-001',
+    taxonName: 'Pseudomonas',
+    supportedRank: 'genus',
+    readCount: 410,
+    classificationSharePct: 13.7,
+    ambiguityNote: 'Genus-level k-mer support; species unresolved on current read length',
+    databaseVersion: 'demo-k2-ref-2026',
+  },
+  {
+    id: 'tax-3',
+    sampleId: 'demo-sample-001',
+    taxonName: 'Unclassified',
+    supportedRank: 'unclassified',
+    readCount: 620,
+    classificationSharePct: 20.7,
+    ambiguityNote: 'No database k-mer match above LCA threshold',
+    databaseVersion: 'demo-k2-ref-2026',
+  },
+  {
+    id: 'tax-4',
+    sampleId: 'demo-sample-002',
+    taxonName: 'Listeria monocytogenes',
+    supportedRank: 'species',
+    readCount: 1120,
+    classificationSharePct: 22.4,
+    ambiguityNote: 'Consistent long-read k-mer support in mock community',
+    databaseVersion: 'demo-k2-ref-2026',
+  },
+])
+
+const DEMO_AMR_FINDINGS: DemoAmrFinding[] = DemoAmrFindingSchema.array().parse([
+  {
+    id: 'amr-1',
+    sampleId: 'demo-sample-001',
+    sampleCode: 'DEMO-WW-01',
+    geneName: 'blaCTX-M-15',
+    accession: 'ARO:3001878 / NG_048935.1',
+    resistanceClass: 'Beta-lactam',
+    mechanism: 'Antibiotic inactivation (ESBL)',
+    evidenceState: 'candidate',
+    identityPct: 97.4,
+    alignedCoveragePct: 84.2,
+    supportingReads: 9,
+    evidenceLevel: 'read',
+    hostLinkageStatus: 'unlinked',
+    hostLinkageNote: 'Sample-level co-occurrence only; no contig or flanking-sequence host linkage.',
+    toolVersion: 'minimap2-2.28-demo-fixture',
+    databaseVersion: 'CARD-demo-subset',
+    checkpoint: 'b_0010',
+    supportingReadIds: [
+      'read_9f8a7c12-4b3e-4d1a-9f22-001a2b3c4d5e_ch124_strand+',
+      'read_2c1e9b04-7a11-48f0-b312-998877665544_ch089_strand-',
+    ],
+    missingOrContradictoryNote: 'No assembled contig confirmation yet; phenotypic expression not assessed.',
+    isDemoFixture: true,
+  },
+  {
+    id: 'amr-2',
+    sampleId: 'demo-sample-001',
+    sampleCode: 'DEMO-WW-01',
+    geneName: 'sul1',
+    accession: 'ARO:3000410 / NG_048109.1',
+    resistanceClass: 'Sulfonamide',
+    mechanism: 'Antibiotic target replacement',
+    evidenceState: 'observed',
+    identityPct: 93.1,
+    alignedCoveragePct: 61.5,
+    supportingReads: 3,
+    evidenceLevel: 'read',
+    hostLinkageStatus: 'unlinked',
+    hostLinkageNote: 'Observed on raw reads only; host organism not determined.',
+    toolVersion: 'minimap2-2.28-demo-fixture',
+    databaseVersion: 'CARD-demo-subset',
+    checkpoint: 'b_0008',
+    supportingReadIds: [
+      'read_7a6b5c4d-1122-3344-5566-778899aabbcc_ch012_strand+',
+    ],
+    missingOrContradictoryNote: 'Low read support (3 reads); below candidate threshold.',
+    isDemoFixture: true,
+  },
+])
+
+const DEMO_PROVENANCE: DemoProvenanceRecord[] = DemoProvenanceRecordSchema.array().parse([
+  {
+    sampleId: 'demo-sample-001',
+    inputSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pipelineVersion: '0.1.0-demo',
+    executions: [
+      {
+        id: 'exec-1',
+        stage: 'QC Summary',
+        toolName: 'streamguard-qc-fixture',
+        toolVersion: '0.1.0-demo',
+        referenceRelease: 'N/A',
+        status: 'healthy',
+        executedAt: '2026-12-02T09:36:50Z',
+      },
+      {
+        id: 'exec-2',
+        stage: 'Taxonomy',
+        toolName: 'kraken2-fixture',
+        toolVersion: 'demo-adapter',
+        referenceRelease: 'demo-k2-ref-2026',
+        status: 'not_assessed',
+        executedAt: '2026-12-02T09:37:00Z',
+      },
+      {
+        id: 'exec-3',
+        stage: 'AMR Evidence',
+        toolName: 'minimap2-fixture',
+        toolVersion: 'demo-adapter',
+        referenceRelease: 'CARD-demo-subset',
+        status: 'not_assessed',
+        executedAt: '2026-12-02T09:37:10Z',
+      },
+    ],
+  },
 ])
 
 const DEMO_ALERTS = DemoAlertSchema.array().parse([
@@ -370,6 +590,23 @@ export async function fetchDemoRunDetail(runId: string): Promise<DemoRunDetail> 
 export async function fetchDemoSamples(workspace?: string): Promise<DemoSample[]> {
   if (!workspace || workspace === 'all') return DEMO_SAMPLES
   return DEMO_SAMPLES.filter((s) => s.workspace === workspace)
+}
+
+export async function fetchDemoSample(sampleId: string): Promise<DemoSample> {
+  return DEMO_SAMPLES.find((s) => s.id === sampleId) ?? DEMO_SAMPLES[0]
+}
+
+export async function fetchDemoTaxonomy(sampleId: string): Promise<DemoTaxonFinding[]> {
+  return DEMO_TAXONOMY.filter((t) => t.sampleId === sampleId)
+}
+
+export async function fetchDemoAmrFindings(sampleId?: string): Promise<DemoAmrFinding[]> {
+  if (!sampleId) return DEMO_AMR_FINDINGS
+  return DEMO_AMR_FINDINGS.filter((a) => a.sampleId === sampleId)
+}
+
+export async function fetchDemoSampleProvenance(sampleId: string): Promise<DemoProvenanceRecord | null> {
+  return DEMO_PROVENANCE.find((p) => p.sampleId === sampleId) ?? null
 }
 
 export async function fetchDemoAlerts(): Promise<DemoAlert[]> {
