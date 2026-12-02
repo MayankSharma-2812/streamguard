@@ -1,28 +1,123 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight } from 'lucide-react'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import type { ColumnDef } from '@tanstack/react-table'
+import { ArrowLeft, ArrowRight, Pause, Search, Square } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ThroughputChartCard } from '@/components/charts/throughput-chart-card'
+import { DataTable } from '@/components/data-display/data-table'
 import { SourceModeBadge, StatusBadge } from '@/components/data-display/status-badges'
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/state-views'
 import { PageContainer } from '@/components/layout/page-container'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { fetchDemoRuns } from '@/lib/fixtures'
+import {
+  fetchDemoRunDetail,
+  fetchDemoRuns,
+  type DemoBatch,
+  type DemoRun,
+} from '@/lib/fixtures'
+import { cn } from '@/lib/utils'
+
+function formatDuration(seconds: number) {
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
 
 export function RunsListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const modeFilter = searchParams.get('mode') ?? 'all'
+  const navigate = useNavigate()
   const { search } = useLocation()
+
+  const queryText = searchParams.get('q') ?? ''
+  const modeFilter = searchParams.get('mode') ?? 'all'
+  const statusFilter = searchParams.get('status') ?? 'all'
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['demo-runs'],
     queryFn: fetchDemoRuns,
   })
 
-  const filtered = (data ?? []).filter((r) => modeFilter === 'all' || r.sourceMode === modeFilter)
+  const updateFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (!value || value === 'all') {
+      next.delete(key)
+    } else {
+      next.set(key, value)
+    }
+    setSearchParams(next)
+  }
+
+  const filtered = (data ?? []).filter((r) => {
+    const matchesMode = modeFilter === 'all' || r.sourceMode === modeFilter
+    const matchesStatus = statusFilter === 'all' || r.status === statusFilter
+    const q = queryText.trim().toLowerCase()
+    const matchesQuery =
+      !q || r.runCode.toLowerCase().includes(q) || r.sampleCode.toLowerCase().includes(q)
+    return matchesMode && matchesStatus && matchesQuery
+  })
+
+  const columns: ColumnDef<DemoRun, unknown>[] = [
+    {
+      accessorKey: 'runCode',
+      header: 'Run Code',
+      cell: ({ row }) => <span className="font-mono text-xs font-medium">{row.original.runCode}</span>,
+    },
+    {
+      accessorKey: 'sampleCode',
+      header: 'Sample',
+      cell: ({ row }) => <span className="font-mono text-xs">{row.original.sampleCode}</span>,
+    },
+    {
+      accessorKey: 'sourceMode',
+      header: 'Source Mode',
+      cell: ({ row }) => <SourceModeBadge mode={row.original.sourceMode} />,
+    },
+    {
+      accessorKey: 'processedReads',
+      header: 'Reads',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs tabular-nums">
+          {row.original.processedReads.toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'elapsedSeconds',
+      header: 'Elapsed',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs tabular-nums">
+          {formatDuration(row.original.elapsedSeconds)}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'status',
+      header: 'Status',
+      cell: ({ row }) => <StatusBadge status={row.original.status} />,
+    },
+    {
+      id: 'actions',
+      header: 'Action',
+      enableSorting: false,
+      cell: ({ row }) => (
+        <Link
+          to={`/runs/${row.original.id}`}
+          state={{ returnSearch: search }}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+        >
+          <span>Open Monitor</span>
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      ),
+    },
+  ]
 
   return (
     <PageContainer
       title="Live Runs"
-      description="Monitor sequencing runs and simulated FASTQ replays (DEMO DATA fixtures)."
+      description="Search, sort, and inspect sequencing runs and simulated FASTQ replays (DEMO DATA fixtures)."
       breadcrumbs={[{ label: 'StreamGuard', to: '/overview' }, { label: 'Live Runs' }]}
       actions={
         <Link
@@ -33,18 +128,55 @@ export function RunsListPage() {
         </Link>
       }
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Source mode filter:</span>
-        {(['all', 'simulated_replay', 'demo_data'] as const).map((m) => (
-          <Button
-            key={m}
-            size="sm"
-            variant={modeFilter === m ? 'primary' : 'secondary'}
-            onClick={() => setSearchParams(m === 'all' ? {} : { mode: m })}
+      {/* Search & Filter Bar */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-3">
+        <div className="relative min-w-52 flex-1">
+          <Search
+            className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={queryText}
+            onChange={(e) => updateFilter('q', e.target.value)}
+            placeholder="Search run or sample code..."
+            aria-label="Search runs"
+            className="h-8 w-full rounded-md border border-border bg-background pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Mode:</span>
+          {(['all', 'simulated_replay', 'demo_data'] as const).map((m) => (
+            <Button
+              key={m}
+              size="sm"
+              variant={modeFilter === m ? 'primary' : 'secondary'}
+              onClick={() => updateFilter('mode', m)}
+            >
+              {m === 'all' ? 'All' : m === 'simulated_replay' ? 'Simulated Replay' : 'Demo Data'}
+            </Button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <label htmlFor="run-status-filter" className="text-xs text-muted-foreground">
+            Status:
+          </label>
+          <select
+            id="run-status-filter"
+            value={statusFilter}
+            onChange={(e) => updateFilter('status', e.target.value)}
+            className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
           >
-            {m === 'all' ? 'All' : m === 'simulated_replay' ? 'Simulated Replay' : 'Demo Data'}
-          </Button>
-        ))}
+            <option value="all">All</option>
+            <option value="running">Running</option>
+            <option value="healthy">Completed</option>
+            <option value="candidate">Candidate</option>
+            <option value="failed">Failed</option>
+            <option value="not_assessed">Not assessed</option>
+          </select>
+        </div>
       </div>
 
       {isLoading && <LoadingState label="Loading demo runs..." />}
@@ -53,53 +185,22 @@ export function RunsListPage() {
       )}
       {!isLoading && !isError && filtered.length === 0 && (
         <EmptyState
-          title="No runs match the selected filter"
-          description="Clear the source mode filter to view available demo run fixtures."
+          title="No runs match the selected filters"
+          description="Clear search or filter criteria to inspect available demo run fixtures."
           action={
             <Button size="sm" onClick={() => setSearchParams({})}>
-              Reset Filter
+              Reset Filters
             </Button>
           }
         />
       )}
       {!isLoading && !isError && filtered.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs text-muted-foreground">
-                <th className="px-4 py-2.5 font-semibold">Run Code</th>
-                <th className="px-4 py-2.5 font-semibold">Sample</th>
-                <th className="px-4 py-2.5 font-semibold">Source Mode</th>
-                <th className="px-4 py-2.5 font-semibold">Status</th>
-                <th className="px-4 py-2.5 font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((run) => (
-                <tr key={run.id} className="border-b border-border last:border-none">
-                  <td className="px-4 py-2.5 font-mono text-xs">{run.runCode}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs">{run.sampleCode}</td>
-                  <td className="px-4 py-2.5">
-                    <SourceModeBadge mode={run.sourceMode} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <StatusBadge status={run.status} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <Link
-                      to={`/runs/${run.id}`}
-                      state={{ returnSearch: search }}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                    >
-                      <span>Open Monitor</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          data={filtered}
+          columns={columns}
+          pageSize={5}
+          onRowClick={(run) => navigate(`/runs/${run.id}`, { state: { returnSearch: search } })}
+        />
       )}
     </PageContainer>
   )
@@ -109,7 +210,7 @@ export function NewRunPage() {
   return (
     <PageContainer
       title="New Run"
-      description="Configure a file import or simulated FASTQ replay (Prompt 03 / Backend required to execute)."
+      description="Configure a file import or simulated FASTQ replay (Backend API required to execute)."
       breadcrumbs={[
         { label: 'StreamGuard', to: '/overview' },
         { label: 'Live Runs', to: '/runs' },
@@ -118,7 +219,8 @@ export function NewRunPage() {
     >
       <div className="rounded-xl border border-border bg-surface p-5">
         <p className="text-sm text-muted-foreground">
-          Run submission requires the FastAPI ingestion endpoint (`POST /api/v1/runs`). A simulated replay will always be labeled <code className="font-mono text-xs">SIMULATED REPLAY</code>.
+          Run submission requires the FastAPI ingestion endpoint (<code className="font-mono text-xs">POST /api/v1/runs</code>).
+          A simulated replay will always be labeled <code className="font-mono text-xs">SIMULATED REPLAY</code>.
         </p>
         <div className="mt-4 flex gap-2">
           <Button variant="primary" disabled title="Requires backend API (Prompt 07+)">
@@ -137,31 +239,266 @@ export function NewRunPage() {
   )
 }
 
+const BATCH_COLUMNS: ColumnDef<DemoBatch, unknown>[] = [
+  {
+    accessorKey: 'id',
+    header: 'Batch ID',
+    cell: ({ row }) => <span className="font-mono text-xs font-medium">{row.original.id}</span>,
+  },
+  {
+    accessorKey: 'firstReadIndex',
+    header: 'Read Range',
+    cell: ({ row }) => (
+      <span className="font-mono text-xs tabular-nums">
+        {row.original.firstReadIndex.toLocaleString()}–{row.original.lastReadIndex.toLocaleString()}
+      </span>
+    ),
+  },
+  {
+    accessorKey: 'readCount',
+    header: 'Count',
+    cell: ({ row }) => <span className="font-mono text-xs tabular-nums">{row.original.readCount}</span>,
+  },
+  {
+    accessorKey: 'checksum',
+    header: 'Checksum',
+    cell: ({ row }) => <span className="font-mono text-xs">{row.original.checksum}</span>,
+  },
+  {
+    accessorKey: 'status',
+    header: 'Status',
+    cell: ({ row }) => <StatusBadge status={row.original.status} />,
+  },
+  {
+    accessorKey: 'latencyMs',
+    header: 'Latency',
+    cell: ({ row }) => (
+      <span className="font-mono text-xs tabular-nums">{row.original.latencyMs} ms</span>
+    ),
+  },
+  {
+    accessorKey: 'retries',
+    header: 'Retries',
+    cell: ({ row }) => <span className="font-mono text-xs tabular-nums">{row.original.retries}</span>,
+  },
+]
+
 export function RunDetailPage() {
-  const { runId } = useParams()
+  const { runId = 'demo-run-001' } = useParams()
   const location = useLocation()
+  const [activeTab, setActiveTab] = useState<'monitor' | 'manifest'>('monitor')
   const returnSearch = (location.state as { returnSearch?: string } | null)?.returnSearch ?? ''
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['demo-run-detail', runId],
+    queryFn: () => fetchDemoRunDetail(runId),
+  })
 
   return (
     <PageContainer
-      title={`Run Monitor · ${runId}`}
-      description="Run detail shell (DEMO DATA fixture). Live batch metrics and SSE timeline arrive in Prompt 03."
+      title={`Run Monitor · ${data?.run.runCode ?? runId}`}
+      description={
+        data
+          ? `Sample ${data.run.sampleCode} · ${data.run.inputFormat.toUpperCase()} · Elapsed ${formatDuration(data.run.elapsedSeconds)} (DEMO DATA)`
+          : 'Loading run details...'
+      }
       breadcrumbs={[
         { label: 'StreamGuard', to: '/overview' },
         { label: 'Live Runs', to: `/runs${returnSearch}` },
-        { label: runId ?? 'Run' },
+        { label: data?.run.runCode ?? runId },
       ]}
-      actions={<SourceModeBadge mode="simulated_replay" />}
+      actions={
+        data && (
+          <div className="flex flex-wrap items-center gap-2">
+            <SourceModeBadge mode={data.run.sourceMode} />
+            <StatusBadge status={data.run.status} />
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled
+              title="Pause requires live backend run-control capability (Prompt 09+)"
+            >
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Pause (API Offline)</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled
+              title="Stop/Cancel requires live backend run-control capability (Prompt 09+)"
+            >
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Stop (API Offline)</span>
+            </Button>
+          </div>
+        )
+      }
     >
-      <div className="rounded-xl border border-border bg-surface p-5">
-        <Link
-          to={`/runs${returnSearch}`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Live Runs (preserves filter)</span>
-        </Link>
-      </div>
+      {isLoading && <LoadingState label="Loading run monitor..." />}
+      {isError && (
+        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      )}
+
+      {data && (
+        <>
+          {data.run.sourceMode === 'simulated_replay' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-info-border bg-info-surface px-4 py-2 text-xs text-info">
+              <span>
+                <strong>Simulated Replay Active (DEMO):</strong> Replaying completed FASTQ at{' '}
+                <span className="font-mono">{data.run.replaySpeedFactor ?? 1}x</span> simulated clock rate. Not a connected Nanopore device.
+              </span>
+              <span className="font-mono">Profile: {data.run.pipelineProfile}</span>
+            </div>
+          )}
+
+          {/* Monitor / Manifest Tabs */}
+          <div className="flex items-center justify-between border-b border-border pb-2">
+            <div className="flex gap-1.5" role="tablist" aria-label="Run monitor sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'monitor'}
+                onClick={() => setActiveTab('monitor')}
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-xs font-medium',
+                  activeTab === 'monitor'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-surface-muted text-foreground',
+                )}
+              >
+                Monitor
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'manifest'}
+                onClick={() => setActiveTab('manifest')}
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-xs font-medium',
+                  activeTab === 'manifest'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-surface-muted text-foreground',
+                )}
+              >
+                Manifest &amp; Provenance
+              </button>
+            </div>
+            <Link
+              to={`/runs${returnSearch}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back to Live Runs</span>
+            </Link>
+          </div>
+
+          {activeTab === 'monitor' ? (
+            <>
+              <div className="grid gap-4 lg:grid-cols-3">
+                <div className="lg:col-span-2">
+                  <ThroughputChartCard
+                    title="Run Throughput & Cumulative Reads"
+                    data={data.throughput}
+                  />
+                </div>
+
+                <section className="rounded-xl border border-border bg-surface p-4">
+                  <h2 className="mb-3 text-sm font-semibold text-foreground">QC &amp; Batch Summary</h2>
+                  <dl className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <dt className="text-muted-foreground">Accepted Reads</dt>
+                      <dd className="font-mono text-sm font-semibold tabular-nums">
+                        {data.qcSummary.acceptedReads.toLocaleString()}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Rejected Reads</dt>
+                      <dd className="font-mono text-sm font-semibold tabular-nums">
+                        {data.qcSummary.rejectedReads.toLocaleString()}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Median Length</dt>
+                      <dd className="font-mono text-sm font-semibold tabular-nums">
+                        {data.qcSummary.medianLengthBp.toLocaleString()} bp
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Median Q-Score</dt>
+                      <dd className="font-mono text-sm font-semibold tabular-nums">
+                        Q{data.qcSummary.medianQScore}
+                      </dd>
+                    </div>
+                    <div className="col-span-2 border-t border-border pt-2">
+                      <dt className="text-muted-foreground">Batch Queue State</dt>
+                      <dd className="mt-1 font-mono text-xs tabular-nums">
+                        {data.qcSummary.completedBatches} done · {data.qcSummary.processingBatches} processing ·{' '}
+                        {data.qcSummary.queuedBatches} queued
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+              </div>
+
+              {/* Pipeline Stage Timeline */}
+              <section className="rounded-xl border border-border bg-surface p-4">
+                <h2 className="mb-3 text-sm font-semibold text-foreground">Pipeline Stage Timeline</h2>
+                <div className="flex flex-wrap gap-2">
+                  {data.stages.map((st, idx) => (
+                    <div
+                      key={st.stage}
+                      className="flex items-center gap-2 rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-mono text-muted-foreground">{idx + 1}.</span>
+                      <span className="font-medium text-foreground">{st.stage}</span>
+                      <StatusBadge status={st.status} />
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Batches Table */}
+              <section className="space-y-2">
+                <h2 className="text-sm font-semibold text-foreground">Recent Batches</h2>
+                <DataTable
+                  data={data.batches}
+                  columns={BATCH_COLUMNS}
+                  pageSize={5}
+                  initialSorting={[{ id: 'id', desc: true }]}
+                />
+              </section>
+            </>
+          ) : (
+            <section className="rounded-xl border border-border bg-surface p-5">
+              <h2 className="mb-3 text-sm font-semibold text-foreground">Run Manifest &amp; Provenance</h2>
+              <dl className="grid gap-3 text-xs sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted-foreground">Input Filename</dt>
+                  <dd className="mt-0.5 font-mono text-foreground">{data.manifest.inputFilename}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Pipeline Version</dt>
+                  <dd className="mt-0.5 font-mono text-foreground">{data.manifest.pipelineVersion}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-muted-foreground">Input SHA-256</dt>
+                  <dd className="mt-0.5 break-all font-mono text-foreground">{data.manifest.inputSha256}</dd>
+                </div>
+              </dl>
+              <h3 className="mt-5 mb-2 text-xs font-semibold text-foreground">Tool &amp; Adapter Versions</h3>
+              <div className="flex flex-wrap gap-2">
+                {data.manifest.toolVersions.map((t) => (
+                  <Badge key={t.name} tone="neutral">
+                    <span className="font-mono">{t.name}</span>
+                    <span>({t.version})</span>
+                    <span className="text-muted-foreground">· {t.status}</span>
+                  </Badge>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
     </PageContainer>
   )
 }

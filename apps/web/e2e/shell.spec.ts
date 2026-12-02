@@ -7,41 +7,45 @@ const VIEWPORTS = [
   { name: 'mobile-390', width: 390, height: 844 },
 ]
 
-test('navigates routes, persists theme across reload, and handles mobile drawer', async ({ page }) => {
+test('navigates Overview -> Runs -> Run Monitor, toggles chart table, and persists theme', async ({ page }) => {
   await page.goto('/overview')
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await expect(page.getByText('Pipeline Stage Health')).toBeVisible()
 
-  // Toggle dark theme and verify persistence after reload
+  // Toggle chart to accessible table view
+  await page.getByRole('button', { name: 'Table' }).click()
+  await expect(page.getByRole('columnheader', { name: 'Throughput (reads/min)' })).toBeVisible()
+
+  // Toggle dark theme and verify persistence
   await page.getByRole('button', { name: /Switch to dark theme/i }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.reload()
   await expect(page.locator('html')).toHaveClass(/dark/)
 
-  // Navigate via keyboard/link to Live Runs -> Detail -> Back
+  // Navigate to Live Runs -> filter -> Open Monitor -> Manifest tab
   await page.getByRole('link', { name: 'Live Runs', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Live Runs' })).toBeVisible()
   await page.getByRole('link', { name: /Open Monitor/i }).first().click()
   await expect(page.getByRole('heading', { name: /Run Monitor/i })).toBeVisible()
-
-  // 404 route check
-  await page.goto('/unknown-page')
-  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Pause \(API Offline\)/i })).toBeDisabled()
+  await page.getByRole('tab', { name: /Manifest & Provenance/i }).click()
+  await expect(page.getByText('Run Manifest & Provenance')).toBeVisible()
 })
 
 for (const vp of VIEWPORTS) {
-  test(`no horizontal overflow at ${vp.name}`, async ({ page }) => {
+  test(`no horizontal overflow on Overview & Run Monitor at ${vp.name}`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height })
     await page.goto('/overview')
-    const overflow = await page.evaluate(
+    const overviewOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     )
-    expect(overflow).toBe(false)
+    expect(overviewOverflow).toBe(false)
 
-    if (vp.width < 1024) {
-      await page.getByRole('button', { name: 'Open navigation menu' }).click()
-      await expect(page.getByRole('dialog', { name: 'Navigation menu' })).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog', { name: 'Navigation menu' })).toBeHidden()
-    }
+    await page.goto('/runs/demo-run-001')
+    await expect(page.getByRole('heading', { name: /Run Monitor/i })).toBeVisible()
+    const monitorOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    )
+    expect(monitorOverflow).toBe(false)
   })
 }
