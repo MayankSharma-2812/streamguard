@@ -171,11 +171,26 @@ export type DemoProvenanceRecord = z.infer<typeof DemoProvenanceRecordSchema>
 export const DemoAlertSchema = z.object({
   id: z.string(),
   title: z.string(),
-  category: z.enum(['amr_marker', 'taxon_signal', 'strain_signal']),
+  category: z.enum(['amr_marker', 'taxon_signal', 'strain_signal', 'cross_sample_signal']),
   evidenceState: EvidenceStateSchema,
   severity: z.enum(['low', 'medium', 'high']),
-  acknowledgement: z.enum(['open', 'acknowledged']),
+  acknowledgement: z.enum(['open', 'acknowledged', 'resolved', 'dismissed']),
   sampleCode: z.string(),
+  runCode: z.string(),
+  timestamp: z.string(),
+  directObservation: z.string(),
+  inference: z.string(),
+  supportingEvidence: z.array(z.string()),
+  missingOrContradictory: z.array(z.string()),
+  thresholdConfigVersion: z.string(),
+  toolAndDbVersions: z.string(),
+  stateHistory: z.array(
+    z.object({
+      timestamp: z.string(),
+      state: EvidenceStateSchema,
+      note: z.string(),
+    }),
+  ),
   isDemoFixture: z.literal(true),
 })
 export type DemoAlert = z.infer<typeof DemoAlertSchema>
@@ -520,8 +535,55 @@ const DEMO_PROVENANCE: DemoProvenanceRecord[] = DemoProvenanceRecordSchema.array
 ])
 
 const DEMO_ALERTS = DemoAlertSchema.array().parse([
-  { id: 'demo-alert-001', title: 'DEMO candidate sequence marker example', category: 'amr_marker', evidenceState: 'candidate', severity: 'medium', acknowledgement: 'open', sampleCode: 'DEMO-WW-01', isDemoFixture: true },
-  { id: 'demo-alert-002', title: 'DEMO observed taxon signal example', category: 'taxon_signal', evidenceState: 'observed', severity: 'low', acknowledgement: 'acknowledged', sampleCode: 'DEMO-ZYMO-01', isDemoFixture: true },
+  {
+    id: 'demo-alert-001',
+    title: 'DEMO candidate blaCTX-M-15 sequence alignment',
+    category: 'amr_marker',
+    evidenceState: 'candidate',
+    severity: 'medium',
+    acknowledgement: 'open',
+    sampleCode: 'DEMO-WW-01',
+    runCode: 'DEMO-SIM-001',
+    timestamp: '2026-12-02T09:37:14Z',
+    directObservation: '9 long reads aligned to blaCTX-M-15 reference (97.4% identity, 84.2% aligned coverage) across batches b_0006–b_0010.',
+    inference: 'Candidate AMR-associated sequence match; does not prove expressed phenotypic resistance or host organism.',
+    supportingEvidence: [
+      '9 independent supporting reads across 5 consecutive batches',
+      'Median read Q-score 14.2; passed QC length filter',
+    ],
+    missingOrContradictory: [
+      'No assembled contig or flanking-sequence host linkage',
+      'No phenotypic susceptibility assay or confirmatory AMRFinderPlus contig run',
+    ],
+    thresholdConfigVersion: 'policy-v1.0 (uncalibrated demo)',
+    toolAndDbVersions: 'minimap2-2.28-demo-fixture · CARD-demo-subset',
+    stateHistory: [
+      { timestamp: '2026-12-02T09:36:10Z', state: 'observed', note: 'First 3 reads aligned in batch b_0006' },
+      { timestamp: '2026-12-02T09:37:14Z', state: 'candidate', note: 'Crossed 5-read screening threshold in b_0010' },
+    ],
+    isDemoFixture: true,
+  },
+  {
+    id: 'demo-alert-002',
+    title: 'DEMO observed Enterobacteriaceae taxon signal',
+    category: 'taxon_signal',
+    evidenceState: 'observed',
+    severity: 'low',
+    acknowledgement: 'acknowledged',
+    sampleCode: 'DEMO-ZYMO-01',
+    runCode: 'DEMO-FILE-002',
+    timestamp: '2026-12-02T08:55:00Z',
+    directObservation: '840 reads classified at Enterobacteriaceae family rank (k-mer LCA).',
+    inference: 'Family-level taxonomic signal observed; species-level resolution is not supported on these k-mers.',
+    supportingEvidence: ['Consistent family-rank k-mer hits across 20 batches'],
+    missingOrContradictory: ['Species-level k-mer ambiguity between Escherichia and Klebsiella'],
+    thresholdConfigVersion: 'policy-v1.0 (uncalibrated demo)',
+    toolAndDbVersions: 'kraken2-fixture · demo-k2-ref-2026',
+    stateHistory: [
+      { timestamp: '2026-12-02T08:55:00Z', state: 'observed', note: 'Recorded in batch summary' },
+    ],
+    isDemoFixture: true,
+  },
 ])
 
 const DEMO_EXPERIMENTS = DemoExperimentSchema.array().parse([
@@ -611,6 +673,10 @@ export async function fetchDemoSampleProvenance(sampleId: string): Promise<DemoP
 
 export async function fetchDemoAlerts(): Promise<DemoAlert[]> {
   return DEMO_ALERTS
+}
+
+export async function fetchDemoAlert(alertId: string): Promise<DemoAlert> {
+  return DEMO_ALERTS.find((a) => a.id === alertId) ?? DEMO_ALERTS[0]
 }
 
 export async function fetchDemoExperiments(): Promise<DemoExperiment[]> {

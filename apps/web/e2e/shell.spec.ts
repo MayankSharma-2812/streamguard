@@ -64,3 +64,17 @@ test('opens AMR Evidence Drawer from /amr and closes with Escape', async ({ page
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: /AMR Evidence/i })).toBeHidden()
 })
+
+test('verifies /strains Not configured state and /alerts drawer acknowledgement', async ({ page }) => {
+  await page.goto('/strains')
+  await expect(page.getByRole('heading', { name: /Not configured \/ Not available/i })).toBeVisible()
+
+  await page.goto('/alerts')
+  await page.getByText('DEMO candidate blaCTX-M-15 sequence alignment').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: /Acknowledge \(Fixture Only\)/i }).click()
+  await expect(dialog.getByTestId('evidence-state-candidate').first()).toHaveText('Candidate')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+})
