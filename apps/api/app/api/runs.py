@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from app.adapters.amr import Minimap2AmrAdapter
+from app.adapters.strain import MetaFlyeAssemblyBoundary, StrainyAdapter
 from app.adapters.taxonomy import Kraken2Adapter
 from app.core.config import settings
 from app.core.errors import ApiError
@@ -26,12 +27,13 @@ from app.models.entities import (
     ReadBatch,
     Sample,
     SequencingRun,
+    StrainRefinementResult,
     TaxonomySummary,
+    VariantObservation,
 )
 from app.schemas.contracts import (
     AlertAcknowledgeRequest,
     AlertRead,
-    AnalysisAvailabilityRead,
     ArtifactRead,
     ArtifactRegisterRequest,
     BatchRead,
@@ -45,8 +47,12 @@ from app.schemas.contracts import (
     RunQcSummaryRead,
     RunRead,
     SampleAmrFindingsRead,
+    SampleStrainEstimatesRead,
     SampleTaxonomyRead,
+    SampleVariantsRead,
+    StrainRefinementResultRead,
     ToolHealthRead,
+    VariantObservationRead,
 )
 from app.schemas.research import SampleRead
 from app.services.artifacts import register_local_artifact
@@ -386,6 +392,8 @@ def list_reference_tools() -> list[ToolHealthRead]:
         else ("tool_unavailable" if k2_status == "tool_unavailable" else "not_configured")
     )
     mm2_exe = shutil.which("minimap2")
+    flye_status, flye_ver, flye_reason = MetaFlyeAssemblyBoundary().check_availability()
+    strainy_status, strainy_ver, strainy_reason = StrainyAdapter().check_availability()
     return [
         ToolHealthRead(
             name="fastq-replay-adapter",
@@ -407,6 +415,20 @@ def list_reference_tools() -> list[ToolHealthRead]:
             version="installed" if mm2_exe else "not installed",
             status="available" if mm2_exe else "tool_unavailable",
             detail="Long-read aligner for AMR candidate evidence",
+        ),
+        ToolHealthRead(
+            name="flye",
+            kind="tool",
+            version=flye_ver,
+            status=flye_status,  # type: ignore[arg-type]
+            detail=flye_reason,
+        ),
+        ToolHealthRead(
+            name="strainy",
+            kind="tool",
+            version=strainy_ver,
+            status=strainy_status,  # type: ignore[arg-type]
+            detail=strainy_reason,
         ),
     ]
 
@@ -436,23 +458,53 @@ def get_sample_amr(sample_id: uuid.UUID, db: DbSession) -> SampleAmrFindingsRead
     )
 
 
-@router.get("/samples/{sample_id}/variants", response_model=AnalysisAvailabilityRead)
-def get_sample_variants(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+@router.get("/samples/{sample_id}/variants", response_model=SampleVariantsRead)
+def get_sample_variants(sample_id: uuid.UUID, db: DbSession) -> SampleVariantsRead:
     _get_sample_or_404(db, sample_id)
-    return AnalysisAvailabilityRead(
-        stage="variants",
-        status="not_configured",
-        reason="Variant calling is deferred to Prompt 14.",
+    rows = list(
+        db.scalars(
+            select(VariantObservation)
+            .where(VariantObservation.sample_id == sample_id)
+            .order_by(VariantObservation.position.asc())
+        )
+    )
+    if not rows:
+        return SampleVariantsRead(
+            sample_id=sample_id,
+            status="not_configured",
+            reason="No variant observations recorded for this sample yet.",
+        )
+    return SampleVariantsRead(
+        sample_id=sample_id,
+        status="available",
+        reason="Per-position variant observations with explicit callability and uncertainty",
+        variants=[VariantObservationRead.model_validate(r) for r in rows],
     )
 
 
-@router.get("/samples/{sample_id}/strain-estimates", response_model=AnalysisAvailabilityRead)
-def get_sample_strains(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+@router.get("/samples/{sample_id}/strain-estimates", response_model=SampleStrainEstimatesRead)
+def get_sample_strains(sample_id: uuid.UUID, db: DbSession) -> SampleStrainEstimatesRead:
     _get_sample_or_404(db, sample_id)
-    return AnalysisAvailabilityRead(
-        stage="strain_estimates",
-        status="not_configured",
-        reason="Strain phasing (Strainy) is an offline refinement stage in Prompt 14.",
+    rows = list(
+        db.scalars(
+            select(StrainRefinementResult)
+            .where(StrainRefinementResult.sample_id == sample_id)
+            .order_by(StrainRefinementResult.created_at.desc())
+        )
+    )
+    if not rows:
+        st_status, _ver, reason = StrainyAdapter().check_availability()
+        mapped: str = "tool_unavailable" if st_status == "tool_unavailable" else "not_configured"
+        return SampleStrainEstimatesRead(
+            sample_id=sample_id,
+            status=mapped,  # type: ignore[arg-type]
+            reason=reason,
+        )
+    return SampleStrainEstimatesRead(
+        sample_id=sample_id,
+        status="available",
+        reason="Offline assembly-based strain refinement results",
+        estimates=[StrainRefinementResultRead.model_validate(r) for r in rows],
     )
 
 

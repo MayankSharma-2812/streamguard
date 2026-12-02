@@ -418,3 +418,74 @@ class AmrCandidateFinding(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class VariantObservation(Base):
+    """Per-position variant observation with explicit callability and uncertainty."""
+
+    __tablename__ = "variant_observations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    sample_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
+    )
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("read_batches.id", ondelete="CASCADE"), nullable=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    reference_accession: Mapped[str] = mapped_column(String(120), nullable=False)
+    reference_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    ref_allele: Mapped[str] = mapped_column(String(64), nullable=False)
+    alt_allele: Mapped[str] = mapped_column(String(64), nullable=False)
+    depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    ref_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    alt_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    allele_frequency: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mean_base_quality: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mean_mapping_quality: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forward_alt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reverse_alt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    read_ids_json: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
+    phasing_linkage_json: Mapped[dict[str, Any]] = mapped_column(
+        JsonType, default=dict, nullable=False
+    )
+    callability_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    filter_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    uncertainty_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class StrainRefinementResult(Base):
+    """Offline/periodic assembly-based strain reconstruction output (e.g. metaFlye + Strainy)."""
+
+    __tablename__ = "strain_refinement_results"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    sample_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    assembly_artifact_uri: Mapped[str] = mapped_column(String(512), nullable=False)
+    assembly_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    haplotype_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    strains_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonType, default=list, nullable=False
+    )
+    caveats_json: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
