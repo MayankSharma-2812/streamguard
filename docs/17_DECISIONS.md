@@ -50,3 +50,12 @@ Keep each decision short and update this file when the implementation diverges f
 **Decision:** Implement `Kraken2Adapter` behind `TaxonomyAdapter` with explicit `tool_unavailable` / `not_configured` / `timed_out` states, and defer Bracken abundance estimation.  
 **Observed limitation:** Neither `kraken2` nor a Kraken2 k-mer database is installed on the host by default; k-mer classification depends heavily on database composition and ONT read length/error profile, and Bracken requires read-length-specific k-mer distribution files evaluated for ONT reads before it can be enabled safely.  
 **Consequence:** When `kraken2` or its database is absent, the API and worker report `tool_unavailable` or `not_configured` and never emit fabricated taxonomic classifications.
+
+## ADR-008 — Long-read AMR alignment and confirmatory tool boundaries (Prompt 12)
+
+**Decision:** Use `minimap2 -x map-ont` against a versioned nucleotide AMR catalog for read-level screening (`observed` / `candidate` states only), and restrict `CARD RGI` and `NCBI AMRFinderPlus` confirmatory adapters to assembled `contig` / `genome` inputs.  
+**Observed suitability boundaries:**  
+- CARD RGI's documented `rgi bwt` read mode targets short DNA reads (`bowtie2`/`bwa`/`kma`) and does not validate ONT long-read performance without an explicit evaluation.  
+- NCBI AMRFinderPlus targets assembled nucleotide contigs/genomes rather than raw ONT FASTQ streams.  
+- Raw read alignments cannot establish host-gene linkage (`host_linkage_status = "unlinked"`) or expressed phenotypic resistance.  
+**Consequence:** Confirmatory adapters explicitly reject raw `fastq` inputs, `Minimap2AmrAdapter` reports `tool_unavailable` / `not_configured` when `minimap2` or the reference catalog is absent, and no uncalibrated probability scores are emitted.
