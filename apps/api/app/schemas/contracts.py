@@ -1,0 +1,163 @@
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SourceMode = Literal["file_import", "simulated_replay", "instrument_feed"]
+InputFormat = Literal["fastq", "fastq_gz", "bam", "pod5"]
+
+
+class ArtifactRegisterRequest(BaseModel):
+    relative_path: str = Field(min_length=1, max_length=512)
+    format: InputFormat = "fastq"
+
+
+class ArtifactRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    run_id: uuid.UUID | None
+    storage_uri: str
+    original_filename: str
+    byte_size: int
+    sha256: str
+    format: str
+    created_at: datetime
+
+
+class RunCreate(BaseModel):
+    sample_id: uuid.UUID
+    run_code: str = Field(min_length=1, max_length=120)
+    source_mode: SourceMode = "simulated_replay"
+    input_artifact_id: uuid.UUID | None = None
+    input_format: InputFormat = "fastq"
+    pipeline_profile: str = Field(default="mvp-fastq-replay-v1", min_length=1, max_length=120)
+
+
+class RunRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    sample_id: uuid.UUID
+    run_code: str
+    source_mode: str
+    input_format: str
+    status: str
+    started_at: datetime | None
+    ended_at: datetime | None
+    replay_speed_factor: int | None
+    pipeline_profile_id: str
+    source_metadata_json: dict[str, Any]
+
+
+class ReplayRequest(BaseModel):
+    batch_size_reads: int = Field(default=250, ge=1, le=10000)
+    replay_speed_factor: int = Field(default=5, ge=1, le=100)
+    start_read_index: int = Field(default=0, ge=0)
+    end_read_index: int | None = Field(default=None, ge=1)
+
+
+class BatchRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    run_id: uuid.UUID
+    ordinal: int
+    batch_checksum: str
+    read_count: int
+    first_read_index: int
+    last_read_index: int
+    artifact_uri: str
+    status: str
+    created_at: datetime
+    processed_at: datetime | None
+
+
+class RunManifestRead(BaseModel):
+    run_id: uuid.UUID
+    run_code: str
+    sample_id: uuid.UUID
+    source_mode: str
+    pipeline_profile: str
+    artifacts: list[ArtifactRead]
+    replay_settings: dict[str, Any]
+
+
+class EventEnvelope(BaseModel):
+    """Matches schemas/event-envelope.schema.json."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    event_type: str
+    occurred_at: str
+    run_id: str
+    sample_id: str | None
+    batch_id: str | None
+    sequence: int
+    source_mode: SourceMode
+    payload: dict[str, Any]
+    schema_version: str = "1.0"
+
+
+class AnalysisAvailabilityRead(BaseModel):
+    stage: str
+    status: Literal["not_configured", "unavailable", "available"]
+    reason: str
+
+
+class AlertRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    category: str
+    evidence_state: str
+    operational_severity: str
+    acknowledgement_status: str
+    sample_id: uuid.UUID
+    run_id: uuid.UUID
+    title: str
+    summary: str
+    policy_version: str
+    created_at: datetime
+    last_evaluated_at: datetime
+
+
+class AlertAcknowledgeRequest(BaseModel):
+    status: Literal["acknowledged", "resolved", "dismissed"] = "acknowledged"
+
+
+class ExperimentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    dataset_manifest_json: dict[str, Any] = Field(default_factory=dict)
+    baseline_config_json: dict[str, Any] = Field(default_factory=dict)
+    replay_config_json: dict[str, Any] = Field(default_factory=dict)
+    labels_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExperimentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    dataset_manifest_json: dict[str, Any]
+    baseline_config_json: dict[str, Any]
+    replay_config_json: dict[str, Any]
+    labels_json: dict[str, Any]
+    created_at: datetime
+
+
+class BenchmarkResultRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    experiment_id: uuid.UUID
+    metric_name: str
+    metric_value: float | None
+    unit: str
+    method_version: str
+    checkpoint: str
+    uncertainty_json: dict[str, Any]
+    limitations: str | None
+    created_at: datetime

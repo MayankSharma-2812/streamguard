@@ -1,0 +1,382 @@
+import asyncio
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from sse_starlette.sse import EventSourceResponse, ServerSentEvent
+
+from app.core.config import settings
+from app.core.errors import ApiError
+from app.db.session import get_db
+from app.models.entities import (
+    Alert,
+    BenchmarkResult,
+    Experiment,
+    InputArtifact,
+    ReadBatch,
+    Sample,
+    SequencingRun,
+)
+from app.schemas.contracts import (
+    AlertAcknowledgeRequest,
+    AlertRead,
+    AnalysisAvailabilityRead,
+    ArtifactRead,
+    ArtifactRegisterRequest,
+    BatchRead,
+    BenchmarkResultRead,
+    ExperimentCreate,
+    ExperimentRead,
+    ReplayRequest,
+    RunCreate,
+    RunManifestRead,
+    RunRead,
+)
+from app.schemas.research import SampleRead
+from app.services.artifacts import register_local_artifact
+from app.services.events import emit_run_event, list_events_after, to_event_envelope
+
+router = APIRouter(prefix="/api/v1", tags=["api"])
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def _get_run_or_404(db: Session, run_id: uuid.UUID) -> SequencingRun:
+    run = db.get(SequencingRun, run_id)
+    if run is None:
+        raise ApiError("RUN_NOT_FOUND", f"Run {run_id} not found.", status.HTTP_404_NOT_FOUND)
+    return run
+
+
+def _get_sample_or_404(db: Session, sample_id: uuid.UUID) -> Sample:
+    sample = db.get(Sample, sample_id)
+    if sample is None:
+        raise ApiError(
+            "SAMPLE_NOT_FOUND", f"Sample {sample_id} not found.", status.HTTP_404_NOT_FOUND
+        )
+    return sample
+
+
+@router.get("/samples/{sample_id}", response_model=SampleRead)
+def get_sample(sample_id: uuid.UUID, db: DbSession) -> SampleRead:
+    return SampleRead.model_validate(_get_sample_or_404(db, sample_id))
+
+
+@router.post("/artifacts", response_model=ArtifactRead, status_code=status.HTTP_201_CREATED)
+def register_artifact(payload: ArtifactRegisterRequest, db: DbSession) -> ArtifactRead:
+    artifact = register_local_artifact(
+        db=db,
+        data_root=settings.data_root,
+        relative_path=payload.relative_path,
+        fmt=payload.format,
+        max_upload_mb=settings.max_upload_mb,
+    )
+    return ArtifactRead.model_validate(artifact)
+
+
+@router.get("/artifacts/{artifact_id}", response_model=ArtifactRead)
+def get_artifact(artifact_id: uuid.UUID, db: DbSession) -> ArtifactRead:
+    artifact = db.get(InputArtifact, artifact_id)
+    if artifact is None:
+        raise ApiError(
+            "ARTIFACT_NOT_FOUND", f"Artifact {artifact_id} not found.", status.HTTP_404_NOT_FOUND
+        )
+    return ArtifactRead.model_validate(artifact)
+
+
+@router.get("/runs", response_model=list[RunRead])
+def list_runs(db: DbSession) -> list[RunRead]:
+    runs = list(db.scalars(select(SequencingRun).order_by(SequencingRun.run_code.asc())))
+    return [RunRead.model_validate(r) for r in runs]
+
+
+@router.post("/runs", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+def create_run(payload: RunCreate, db: DbSession) -> RunRead:
+    sample = _get_sample_or_404(db, payload.sample_id)
+
+    artifact: InputArtifact | None = None
+    if payload.input_artifact_id is not None:
+        artifact = db.get(InputArtifact, payload.input_artifact_id)
+        if artifact is None:
+            raise ApiError(
+                "ARTIFACT_NOT_FOUND",
+                f"Input artifact {payload.input_artifact_id} not found.",
+                status.HTTP_404_NOT_FOUND,
+            )
+
+    run = SequencingRun(
+        sample_id=sample.id,
+        run_code=payload.run_code,
+        source_mode=payload.source_mode,
+        input_format=payload.input_format,
+        status="queued",
+        pipeline_profile_id=payload.pipeline_profile,
+        source_metadata_json={"sample_code": sample.sample_code},
+    )
+    db.add(run)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ApiError(
+            "RUN_CONFLICT",
+            f"Run '{payload.run_code}' already exists for sample {sample.id}.",
+            status.HTTP_409_CONFLICT,
+        ) from exc
+    db.refresh(run)
+
+    if artifact is not None:
+        artifact.run_id = run.id
+        db.commit()
+
+    emit_run_event(
+        db,
+        run_id=run.id,
+        sample_id=sample.id,
+        event_type="run.created",
+        source_mode=payload.source_mode,
+        payload={"status": run.status, "pipeline_profile": run.pipeline_profile_id},
+    )
+    return RunRead.model_validate(run)
+
+
+@router.get("/runs/{run_id}", response_model=RunRead)
+def get_run(run_id: uuid.UUID, db: DbSession) -> RunRead:
+    return RunRead.model_validate(_get_run_or_404(db, run_id))
+
+
+@router.post("/runs/{run_id}/replay", response_model=RunRead)
+def start_replay(run_id: uuid.UUID, payload: ReplayRequest, db: DbSession) -> RunRead:
+    run = _get_run_or_404(db, run_id)
+    run.source_mode = "simulated_replay"
+    run.status = "running"
+    run.started_at = run.started_at or datetime.now(UTC)
+    run.replay_speed_factor = payload.replay_speed_factor
+    run.source_metadata_json = {**run.source_metadata_json, "replay": payload.model_dump()}
+    db.commit()
+    db.refresh(run)
+
+    emit_run_event(
+        db,
+        run_id=run.id,
+        sample_id=run.sample_id,
+        event_type="run.replay_started",
+        source_mode="simulated_replay",
+        payload={"status": run.status, "replay_speed_factor": payload.replay_speed_factor},
+    )
+    return RunRead.model_validate(run)
+
+
+@router.post("/runs/{run_id}/cancel", response_model=RunRead)
+def cancel_run(run_id: uuid.UUID, db: DbSession) -> RunRead:
+    run = _get_run_or_404(db, run_id)
+    run.status = "cancelled"
+    run.ended_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(run)
+
+    emit_run_event(
+        db,
+        run_id=run.id,
+        sample_id=run.sample_id,
+        event_type="run.cancelled",
+        source_mode=run.source_mode,  # type: ignore[arg-type]
+        payload={"status": run.status},
+    )
+    return RunRead.model_validate(run)
+
+
+@router.get("/runs/{run_id}/batches", response_model=list[BatchRead])
+def list_run_batches(run_id: uuid.UUID, db: DbSession) -> list[BatchRead]:
+    _get_run_or_404(db, run_id)
+    stmt = select(ReadBatch).where(ReadBatch.run_id == run_id).order_by(ReadBatch.ordinal.asc())
+    return [BatchRead.model_validate(b) for b in db.scalars(stmt)]
+
+
+@router.get("/runs/{run_id}/manifest", response_model=RunManifestRead)
+def get_run_manifest(run_id: uuid.UUID, db: DbSession) -> RunManifestRead:
+    run = _get_run_or_404(db, run_id)
+    artifacts = list(db.scalars(select(InputArtifact).where(InputArtifact.run_id == run.id)))
+    return RunManifestRead(
+        run_id=run.id,
+        run_code=run.run_code,
+        sample_id=run.sample_id,
+        source_mode=run.source_mode,
+        pipeline_profile=run.pipeline_profile_id,
+        artifacts=[ArtifactRead.model_validate(a) for a in artifacts],
+        replay_settings=run.source_metadata_json.get("replay", {}),
+    )
+
+
+@router.get("/runs/{run_id}/events")
+async def stream_run_events(
+    run_id: uuid.UUID,
+    db: DbSession,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    after_sequence: int | None = Query(default=None, ge=0),
+    once: bool = Query(default=False),
+) -> EventSourceResponse:
+    """SSE endpoint delivering persisted outbox events with cursor replay and heartbeats."""
+    _get_run_or_404(db, run_id)
+
+    cursor = 0
+    if after_sequence is not None:
+        cursor = after_sequence
+    elif last_event_id is not None and last_event_id.isdigit():
+        cursor = int(last_event_id)
+
+    async def event_generator():
+        nonlocal cursor
+        events = list_events_after(db, run_id, cursor)
+        for ev in events:
+            cursor = ev.sequence
+            envelope = to_event_envelope(ev)
+            yield ServerSentEvent(
+                id=str(ev.sequence),
+                event=ev.event_type,
+                data=envelope.model_dump_json(),
+            )
+        yield ServerSentEvent(comment="heartbeat")
+
+        if once:
+            return
+
+        for _ in range(3):
+            await asyncio.sleep(5)
+            new_events = list_events_after(db, run_id, cursor)
+            for ev in new_events:
+                cursor = ev.sequence
+                envelope = to_event_envelope(ev)
+                yield ServerSentEvent(
+                    id=str(ev.sequence),
+                    event=ev.event_type,
+                    data=envelope.model_dump_json(),
+                )
+            yield ServerSentEvent(comment="heartbeat")
+
+    return EventSourceResponse(event_generator())
+
+
+@router.get("/runs/{run_id}/qc", response_model=AnalysisAvailabilityRead)
+def get_run_qc(run_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+    _get_run_or_404(db, run_id)
+    return AnalysisAvailabilityRead(
+        stage="qc", status="not_configured", reason="QC worker is implemented in Prompt 10."
+    )
+
+
+@router.get("/samples/{sample_id}/taxonomy", response_model=AnalysisAvailabilityRead)
+def get_sample_taxonomy(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+    _get_sample_or_404(db, sample_id)
+    return AnalysisAvailabilityRead(
+        stage="taxonomy",
+        status="not_configured",
+        reason="Taxonomy adapter is implemented in Prompt 11.",
+    )
+
+
+@router.get("/samples/{sample_id}/amr-findings", response_model=AnalysisAvailabilityRead)
+def get_sample_amr(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+    _get_sample_or_404(db, sample_id)
+    return AnalysisAvailabilityRead(
+        stage="amr_findings",
+        status="not_configured",
+        reason="AMR evidence adapter is implemented in Prompt 12.",
+    )
+
+
+@router.get("/samples/{sample_id}/variants", response_model=AnalysisAvailabilityRead)
+def get_sample_variants(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+    _get_sample_or_404(db, sample_id)
+    return AnalysisAvailabilityRead(
+        stage="variants",
+        status="not_configured",
+        reason="Variant calling is deferred to Prompt 14.",
+    )
+
+
+@router.get("/samples/{sample_id}/strain-estimates", response_model=AnalysisAvailabilityRead)
+def get_sample_strains(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+    _get_sample_or_404(db, sample_id)
+    return AnalysisAvailabilityRead(
+        stage="strain_estimates",
+        status="not_configured",
+        reason="Strain phasing (Strainy) is an offline refinement stage in Prompt 14.",
+    )
+
+
+@router.get("/alerts", response_model=list[AlertRead])
+def list_alerts(db: DbSession) -> list[AlertRead]:
+    return [AlertRead.model_validate(a) for a in db.scalars(select(Alert))]
+
+
+@router.get("/alerts/{alert_id}", response_model=AlertRead)
+def get_alert(alert_id: uuid.UUID, db: DbSession) -> AlertRead:
+    alert = db.get(Alert, alert_id)
+    if alert is None:
+        raise ApiError("ALERT_NOT_FOUND", f"Alert {alert_id} not found.", status.HTTP_404_NOT_FOUND)
+    return AlertRead.model_validate(alert)
+
+
+@router.post("/alerts/{alert_id}/acknowledge", response_model=AlertRead)
+def acknowledge_alert(
+    alert_id: uuid.UUID, payload: AlertAcknowledgeRequest, db: DbSession
+) -> AlertRead:
+    alert = db.get(Alert, alert_id)
+    if alert is None:
+        raise ApiError("ALERT_NOT_FOUND", f"Alert {alert_id} not found.", status.HTTP_404_NOT_FOUND)
+    alert.acknowledgement_status = payload.status
+    db.commit()
+    db.refresh(alert)
+    return AlertRead.model_validate(alert)
+
+
+@router.get("/experiments", response_model=list[ExperimentRead])
+def list_experiments(db: DbSession) -> list[ExperimentRead]:
+    return [ExperimentRead.model_validate(e) for e in db.scalars(select(Experiment))]
+
+
+@router.post("/experiments", response_model=ExperimentRead, status_code=status.HTTP_201_CREATED)
+def create_experiment(payload: ExperimentCreate, db: DbSession) -> ExperimentRead:
+    exp = Experiment(**payload.model_dump())
+    db.add(exp)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ApiError(
+            "EXPERIMENT_CONFLICT",
+            f"Experiment '{payload.name}' already exists.",
+            status.HTTP_409_CONFLICT,
+        ) from exc
+    db.refresh(exp)
+    return ExperimentRead.model_validate(exp)
+
+
+@router.get("/experiments/{experiment_id}", response_model=ExperimentRead)
+def get_experiment(experiment_id: uuid.UUID, db: DbSession) -> ExperimentRead:
+    exp = db.get(Experiment, experiment_id)
+    if exp is None:
+        raise ApiError(
+            "EXPERIMENT_NOT_FOUND",
+            f"Experiment {experiment_id} not found.",
+            status.HTTP_404_NOT_FOUND,
+        )
+    return ExperimentRead.model_validate(exp)
+
+
+@router.get("/experiments/{experiment_id}/benchmarks", response_model=list[BenchmarkResultRead])
+def list_experiment_benchmarks(
+    experiment_id: uuid.UUID, db: DbSession
+) -> list[BenchmarkResultRead]:
+    if db.get(Experiment, experiment_id) is None:
+        raise ApiError(
+            "EXPERIMENT_NOT_FOUND",
+            f"Experiment {experiment_id} not found.",
+            status.HTTP_404_NOT_FOUND,
+        )
+    stmt = select(BenchmarkResult).where(BenchmarkResult.experiment_id == experiment_id)
+    return [BenchmarkResultRead.model_validate(b) for b in db.scalars(stmt)]
