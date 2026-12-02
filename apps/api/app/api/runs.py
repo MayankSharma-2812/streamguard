@@ -10,12 +10,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+from app.adapters.amr import Minimap2AmrAdapter
 from app.adapters.taxonomy import Kraken2Adapter
 from app.core.config import settings
 from app.core.errors import ApiError
 from app.db.session import get_db
 from app.models.entities import (
     Alert,
+    AmrCandidateFinding,
     BenchmarkResult,
     Experiment,
     InputArtifact,
@@ -40,6 +42,7 @@ from app.schemas.contracts import (
     RunManifestRead,
     RunQcSummaryRead,
     RunRead,
+    SampleAmrFindingsRead,
     SampleTaxonomyRead,
     ToolHealthRead,
 )
@@ -401,13 +404,28 @@ def list_reference_tools() -> list[ToolHealthRead]:
     ]
 
 
-@router.get("/samples/{sample_id}/amr-findings", response_model=AnalysisAvailabilityRead)
-def get_sample_amr(sample_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+@router.get("/samples/{sample_id}/amr-findings", response_model=SampleAmrFindingsRead)
+def get_sample_amr(sample_id: uuid.UUID, db: DbSession) -> SampleAmrFindingsRead:
+    from app.schemas.contracts import AmrFindingItemRead
+
     _get_sample_or_404(db, sample_id)
-    return AnalysisAvailabilityRead(
-        stage="amr_findings",
-        status="not_configured",
-        reason="AMR evidence adapter is implemented in Prompt 12.",
+    rows = list(
+        db.scalars(select(AmrCandidateFinding).where(AmrCandidateFinding.sample_id == sample_id))
+    )
+    if not rows:
+        mm2_status, _ver, reason = Minimap2AmrAdapter().check_availability()
+        mapped: str = "tool_unavailable" if mm2_status == "tool_unavailable" else "not_configured"
+        return SampleAmrFindingsRead(
+            sample_id=sample_id,
+            status=mapped,  # type: ignore[arg-type]
+            reason=reason,
+        )
+
+    return SampleAmrFindingsRead(
+        sample_id=sample_id,
+        status="available",
+        reason="Aggregated from completed AMR alignment batches",
+        findings=[AmrFindingItemRead.model_validate(r) for r in rows],
     )
 
 

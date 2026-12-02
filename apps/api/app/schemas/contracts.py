@@ -128,6 +128,39 @@ class ToolHealthRead(BaseModel):
     detail: str
 
 
+class AmrFindingItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    accession: str
+    gene_name: str
+    resistance_class: str
+    mechanism: str
+    evidence_state: str
+    evidence_level: str
+    host_linkage_status: str
+    identity_pct: float
+    aligned_coverage_pct: float
+    alignment_length_bp: int
+    supporting_reads: int
+    mean_mapq: float
+    ambiguity_flag: int
+    ambiguity_note: str
+    supporting_read_ids_json: list[str]
+    database_release: str
+    database_checksum: str
+    tool_name: str
+    tool_version: str
+    checkpoint: str
+
+
+class SampleAmrFindingsRead(BaseModel):
+    sample_id: uuid.UUID
+    status: Literal["available", "not_configured", "tool_unavailable"]
+    reason: str
+    findings: list[AmrFindingItemRead] = Field(default_factory=list)
+
+
 class RunQcSummaryRead(BaseModel):
     run_id: uuid.UUID
     status: Literal["available", "not_configured"]

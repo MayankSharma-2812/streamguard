@@ -363,3 +363,47 @@ class TaxonomySummary(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class AmrCandidateFinding(Base):
+    """Typed per-batch AMR sequence alignment finding (never phenotypic resistance)."""
+
+    __tablename__ = "amr_candidate_findings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sequencing_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    sample_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("read_batches.id", ondelete="CASCADE"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    accession: Mapped[str] = mapped_column(String(120), nullable=False)
+    gene_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    resistance_class: Mapped[str] = mapped_column(String(120), nullable=False)
+    mechanism: Mapped[str] = mapped_column(String(200), nullable=False)
+    evidence_state: Mapped[str] = mapped_column(String(32), nullable=False)
+    evidence_level: Mapped[str] = mapped_column(String(32), default="read", nullable=False)
+    host_linkage_status: Mapped[str] = mapped_column(String(32), default="unlinked", nullable=False)
+    identity_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    aligned_coverage_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    alignment_length_bp: Mapped[int] = mapped_column(Integer, nullable=False)
+    supporting_reads: Mapped[int] = mapped_column(Integer, nullable=False)
+    mean_mapq: Mapped[float] = mapped_column(Float, nullable=False)
+    ambiguity_flag: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ambiguity_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    supporting_read_ids_json: Mapped[list[str]] = mapped_column(
+        JsonType, default=list, nullable=False
+    )
+    database_release: Mapped[str] = mapped_column(String(120), nullable=False)
+    database_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    checkpoint: Mapped[str] = mapped_column(String(64), nullable=False)
+    alignment_artifact_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
