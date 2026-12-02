@@ -92,6 +92,14 @@ npm run dev
 
 Open `http://localhost:5173`. The console connects to the live FastAPI backend by default and provides an explicit **Demo Mode** toggle in the header for exploring isolated fixture datasets.
 
+### 4. Full-Stack Docker Deployment
+```bash
+cp .env.example .env
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d --build
+```
+- **Web Console + Nginx Reverse Proxy:** `http://localhost:8080`
+- **FastAPI Backend:** `http://127.0.0.1:8000` (`alembic upgrade head` runs automatically on container startup)
+
 ---
 
 ## Testing & Verification
