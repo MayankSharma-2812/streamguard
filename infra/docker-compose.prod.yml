@@ -1,0 +1,43 @@
+services:
+  api:
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    container_name: streamguard-api
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-streamguard}:${POSTGRES_PASSWORD:-streamguard}@postgres:5432/${POSTGRES_DB:-streamguard}
+      REDIS_URL: redis://redis:6379/0
+      DATA_ROOT: /var/lib/streamguard/data
+      ARTIFACT_ROOT: /var/lib/streamguard/artifacts
+      REFERENCE_ROOT: /var/lib/streamguard/references
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - streamguard_data:/var/lib/streamguard
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: ../apps/web
+      dockerfile: Dockerfile
+    container_name: streamguard-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  streamguard_data:
