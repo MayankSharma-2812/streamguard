@@ -103,8 +103,29 @@ class EventEnvelope(BaseModel):
 
 class AnalysisAvailabilityRead(BaseModel):
     stage: str
-    status: Literal["not_configured", "unavailable", "available"]
+    status: Literal["not_configured", "tool_unavailable", "unavailable", "available"]
     reason: str
+
+
+class SampleTaxonomyRead(BaseModel):
+    sample_id: uuid.UUID
+    status: Literal["available", "not_configured", "tool_unavailable"]
+    reason: str
+    tool_name: str | None = None
+    tool_version: str | None = None
+    database_release: str | None = None
+    classified_reads: int = 0
+    unclassified_reads: int = 0
+    ambiguous_reads: int = 0
+    taxa: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ToolHealthRead(BaseModel):
+    name: str
+    kind: Literal["tool", "database"]
+    version: str
+    status: Literal["available", "tool_unavailable", "not_configured"]
+    detail: str
 
 
 class RunQcSummaryRead(BaseModel):

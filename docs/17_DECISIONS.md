@@ -44,3 +44,9 @@ Keep each decision short and update this file when the implementation diverges f
 - Exact long-read AMR reference alignment strategy and filters.
 - Whether to adopt Nextflow for batch/confirmatory workflows in the first research release.
 - Exact database and artifact retention policy after first functional prototype.
+
+## ADR-007 — Kraken2 adapter availability and Bracken deferral (Prompt 11)
+
+**Decision:** Implement `Kraken2Adapter` behind `TaxonomyAdapter` with explicit `tool_unavailable` / `not_configured` / `timed_out` states, and defer Bracken abundance estimation.  
+**Observed limitation:** Neither `kraken2` nor a Kraken2 k-mer database is installed on the host by default; k-mer classification depends heavily on database composition and ONT read length/error profile, and Bracken requires read-length-specific k-mer distribution files evaluated for ONT reads before it can be enabled safely.  
+**Consequence:** When `kraken2` or its database is absent, the API and worker report `tool_unavailable` or `not_configured` and never emit fabricated taxonomic classifications.
