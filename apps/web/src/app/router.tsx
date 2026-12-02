@@ -1,36 +1,35 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { NotFoundPage, RouteErrorBoundary } from '@/components/feedback/route-error-boundary'
 import { AppShell } from '@/components/layout/app-shell'
+import { AlertDetailPage, AlertsListPage } from '@/features/alerts/alerts-routes'
+import { ExperimentDetailPage, ExperimentsListPage } from '@/features/experiments/experiments-routes'
 import { OverviewPage } from '@/features/overview/overview-page'
 import { RouteShellPage } from '@/features/placeholders/route-shell-page'
+import { NewRunPage, RunDetailPage, RunsListPage } from '@/features/runs/runs-routes'
+import { SampleDetailLayout, SamplesListPage, SampleTabShell } from '@/features/samples/samples-routes'
 
 export const appRoutes = [
   {
     path: '/',
     element: <AppShell />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       { index: true, element: <Navigate to="/overview" replace /> },
       { path: 'overview', element: <OverviewPage /> },
+      { path: 'runs', element: <RunsListPage /> },
+      { path: 'runs/new', element: <NewRunPage /> },
+      { path: 'runs/:runId', element: <RunDetailPage /> },
+      { path: 'samples', element: <SamplesListPage /> },
       {
-        path: 'runs/*',
-        element: (
-          <RouteShellPage
-            title="Live Runs"
-            description="Monitor active and historical sequencing runs, batch queues, and replay status."
-            plannedPrompt="Prompt 03"
-            boundaryNote="FASTQ replay runs are always labeled SIMULATED REPLAY and never mimic a live Nanopore device."
-          />
-        ),
-      },
-      {
-        path: 'samples/*',
-        element: (
-          <RouteShellPage
-            title="Samples"
-            description="Inspect sample metadata, taxonomic profiles, AMR findings, and provenance."
-            plannedPrompt="Prompt 04"
-            boundaryNote="Sample-level co-occurrence of an organism and an AMR gene does not prove host-gene linkage."
-          />
-        ),
+        path: 'samples/:sampleId',
+        element: <SampleDetailLayout />,
+        children: [
+          { index: true, element: <SampleTabShell tabName="Summary" /> },
+          { path: 'taxonomy', element: <SampleTabShell tabName="Taxonomy" /> },
+          { path: 'amr', element: <SampleTabShell tabName="AMR Findings" /> },
+          { path: 'variants', element: <SampleTabShell tabName="Variants" /> },
+          { path: 'provenance', element: <SampleTabShell tabName="Provenance" /> },
+        ],
       },
       {
         path: 'amr',
@@ -54,28 +53,10 @@ export const appRoutes = [
           />
         ),
       },
-      {
-        path: 'alerts/*',
-        element: (
-          <RouteShellPage
-            title="Alerts & Evidence"
-            description="Inspect evidence states, policy thresholds, and operational acknowledgements."
-            plannedPrompt="Prompt 05"
-            boundaryNote="Evidence state (observed/candidate/supported/validated) is strictly separate from operational severity and acknowledgement."
-          />
-        ),
-      },
-      {
-        path: 'experiments/*',
-        element: (
-          <RouteShellPage
-            title="Experiments & Benchmarking"
-            description="Compare incremental replay checkpoints against full-run baselines."
-            plannedPrompt="Prompt 06"
-            boundaryNote="Accuracy and false-alert metrics are shown only when labeled validation ground truth exists."
-          />
-        ),
-      },
+      { path: 'alerts', element: <AlertsListPage /> },
+      { path: 'alerts/:alertId', element: <AlertDetailPage /> },
+      { path: 'experiments', element: <ExperimentsListPage /> },
+      { path: 'experiments/:experimentId', element: <ExperimentDetailPage /> },
       {
         path: 'references',
         element: (
@@ -98,6 +79,7 @@ export const appRoutes = [
           />
         ),
       },
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]
