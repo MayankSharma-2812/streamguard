@@ -8,13 +8,20 @@ import { ErrorState, LoadingState } from '@/components/feedback/state-views'
 import { PageContainer } from '@/components/layout/page-container'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import type { ApiClientError } from '@/lib/api-client'
 import {
   fetchDemoExperiment,
   fetchDemoExperiments,
-  type DemoExperiment,
 } from '@/lib/fixtures'
+import { type ExperimentView, mapApiExperiment } from '@/lib/mappers'
+import {
+  useExperimentBenchmarksQuery,
+  useExperimentQuery,
+  useExperimentsQuery,
+} from '@/lib/queries'
+import { useShellStore } from '@/stores/shell-store'
 
-const EXPERIMENT_COLUMNS: ColumnDef<DemoExperiment, unknown>[] = [
+const EXPERIMENT_COLUMNS: ColumnDef<ExperimentView, unknown>[] = [
   {
     accessorKey: 'name',
     header: 'Experiment',
@@ -57,26 +64,42 @@ const EXPERIMENT_COLUMNS: ColumnDef<DemoExperiment, unknown>[] = [
 ]
 
 export function ExperimentsListPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const navigate = useNavigate()
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-experiments'],
     queryFn: fetchDemoExperiments,
+    enabled: demoMode,
   })
+  const liveQuery = useExperimentsQuery()
+
+  const active = demoMode ? demoQuery : liveQuery
+  const rows: ExperimentView[] | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data?.map((e) => mapApiExperiment(e))
 
   return (
     <PageContainer
       title="Experiments & Benchmarking"
-      description="Compare incremental replay checkpoints against full-run baselines (DEMO DATA fixtures)."
+      description={
+        demoMode
+          ? 'Compare incremental replay checkpoints against full-run baselines (DEMO DATA fixtures).'
+          : 'Compare incremental replay checkpoints against full-run baselines.'
+      }
       breadcrumbs={[{ label: 'StreamGuard', to: '/overview' }, { label: 'Experiments' }]}
-      actions={<SourceModeBadge mode="demo_data" />}
+      actions={demoMode ? <SourceModeBadge mode="demo_data" /> : undefined}
     >
-      {isLoading && <LoadingState label="Loading demo experiments..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {active.isLoading && <LoadingState label="Loading experiments..." />}
+      {active.isError && (
+        <ErrorState
+          message={(active.error as Error).message}
+          correlationId={(active.error as ApiClientError)?.correlationId}
+          onRetry={() => void active.refetch()}
+        />
       )}
-      {data && (
+      {rows && (
         <DataTable
-          data={data}
+          data={rows}
           columns={EXPERIMENT_COLUMNS}
           pageSize={10}
           onRowClick={(exp) => navigate(`/experiments/${exp.id}`)}
@@ -87,11 +110,28 @@ export function ExperimentsListPage() {
 }
 
 export function ExperimentDetailPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { experimentId = 'demo-exp-001' } = useParams()
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-experiment', experimentId],
     queryFn: () => fetchDemoExperiment(experimentId),
+    enabled: demoMode,
   })
+  const liveExpQuery = useExperimentQuery(experimentId)
+  const liveBenchQuery = useExperimentBenchmarksQuery(experimentId)
+
+  const isLoading = demoMode
+    ? demoQuery.isLoading
+    : liveExpQuery.isLoading || liveBenchQuery.isLoading
+  const activeError = demoMode
+    ? demoQuery.error
+    : liveExpQuery.error ?? liveBenchQuery.error
+
+  const data: ExperimentView | undefined = demoMode
+    ? demoQuery.data
+    : liveExpQuery.data
+      ? mapApiExperiment(liveExpQuery.data, liveBenchQuery.data ?? [])
+      : undefined
 
   const handleExportManifest = () => {
     if (!data) return
@@ -99,7 +139,7 @@ export function ExperimentDetailPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${data.id}-manifest-demo.json`
+    a.download = demoMode ? `${data.id}-manifest-demo.json` : `${data.id}-manifest.json`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -109,7 +149,7 @@ export function ExperimentDetailPage() {
       title={data?.name ?? `Experiment · ${experimentId}`}
       description={
         data
-          ? `${data.datasetRef} · Profile: ${data.replayProfile} (DEMO DATA)`
+          ? `${data.datasetRef} · Profile: ${data.replayProfile}${demoMode ? ' (DEMO DATA)' : ''}`
           : 'Loading experiment...'
       }
       breadcrumbs={[
@@ -120,7 +160,7 @@ export function ExperimentDetailPage() {
       actions={
         data && (
           <div className="flex items-center gap-2">
-            <SourceModeBadge mode="demo_data" />
+            {demoMode && <SourceModeBadge mode="demo_data" />}
             <Button size="sm" variant="secondary" onClick={handleExportManifest}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Export Manifest JSON</span>
@@ -130,8 +170,19 @@ export function ExperimentDetailPage() {
       }
     >
       {isLoading && <LoadingState label="Loading experiment details..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {activeError && (
+        <ErrorState
+          message={(activeError as Error).message}
+          correlationId={(activeError as ApiClientError)?.correlationId}
+          onRetry={() => {
+            if (demoMode) {
+              void demoQuery.refetch()
+            } else {
+              void liveExpQuery.refetch()
+              void liveBenchQuery.refetch()
+            }
+          }}
+        />
       )}
 
       {data && (

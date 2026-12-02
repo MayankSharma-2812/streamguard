@@ -9,9 +9,13 @@ import {
   SourceModeBadge,
   StatusBadge,
 } from '@/components/data-display/status-badges'
-import { ErrorState, LoadingState } from '@/components/feedback/state-views'
+import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/state-views'
 import { PageContainer } from '@/components/layout/page-container'
-import { fetchDemoOverview, type DemoRun } from '@/lib/fixtures'
+import type { ApiClientError } from '@/lib/api-client'
+import { fetchDemoOverview } from '@/lib/fixtures'
+import { type RunView, mapApiAlert, mapApiRun } from '@/lib/mappers'
+import { useAlertsQuery, useReferenceToolsQuery, useRunsQuery } from '@/lib/queries'
+import { useShellStore } from '@/stores/shell-store'
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60)
@@ -19,7 +23,7 @@ function formatDuration(seconds: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-const ACTIVE_RUN_COLUMNS: ColumnDef<DemoRun, unknown>[] = [
+const ACTIVE_RUN_COLUMNS: ColumnDef<RunView, unknown>[] = [
   {
     accessorKey: 'runCode',
     header: 'Run ID',
@@ -62,19 +66,55 @@ const ACTIVE_RUN_COLUMNS: ColumnDef<DemoRun, unknown>[] = [
 
 export function OverviewPage() {
   const navigate = useNavigate()
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoMode = useShellStore((s) => s.demoMode)
+
+  const demoQuery = useQuery({
     queryKey: ['demo-overview'],
     queryFn: fetchDemoOverview,
+    enabled: demoMode,
   })
+  const runsQuery = useRunsQuery()
+  const alertsQuery = useAlertsQuery()
+  const toolsQuery = useReferenceToolsQuery()
+
+  const isLoading = demoMode
+    ? demoQuery.isLoading
+    : runsQuery.isLoading || alertsQuery.isLoading || toolsQuery.isLoading
+  const activeError = demoMode
+    ? demoQuery.error
+    : runsQuery.error ?? alertsQuery.error ?? toolsQuery.error
+
+  const liveRuns = runsQuery.data?.map((r) => mapApiRun(r)) ?? []
+  const liveAlerts = alertsQuery.data?.map(mapApiAlert) ?? []
+  const liveTools = toolsQuery.data ?? []
+
+  const summary = demoMode
+    ? demoQuery.data?.summary
+    : runsQuery.data
+      ? {
+          activeRunsCount: liveRuns.filter((r) => r.status === 'running').length,
+          totalReadsProcessed: liveRuns.reduce((sum, r) => sum + r.processedReads, 0),
+          queueBacklogBatches: 0,
+          workersHealthyLabel: `${liveTools.filter((t) => t.status === 'available').length}/${liveTools.length} tools`,
+          openAlertsCount: liveAlerts.filter((a) => a.acknowledgement === 'open').length,
+        }
+      : undefined
+
+  const activeRuns = demoMode ? (demoQuery.data?.activeRuns ?? []) : liveRuns
+  const recentAlerts = demoMode ? (demoQuery.data?.recentAlerts ?? []) : liveAlerts.slice(0, 5)
 
   return (
     <PageContainer
       title="Overview"
-      description="Operational command center for incremental Nanopore analysis (DEMO DATA fixtures)."
+      description={
+        demoMode
+          ? 'Operational command center for incremental Nanopore analysis (DEMO DATA fixtures).'
+          : 'Operational command center connected to live StreamGuard API.'
+      }
       breadcrumbs={[{ label: 'StreamGuard' }, { label: 'Overview' }]}
       actions={
         <div className="flex items-center gap-2">
-          <SourceModeBadge mode="demo_data" />
+          {demoMode && <SourceModeBadge mode="demo_data" />}
           <Link
             to="/runs/new"
             className="inline-flex h-9 items-center rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:opacity-90"
@@ -84,14 +124,25 @@ export function OverviewPage() {
         </div>
       }
     >
-      {isLoading && <LoadingState label="Loading overview fixtures..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {isLoading && <LoadingState label="Loading overview..." />}
+      {activeError && (
+        <ErrorState
+          message={(activeError as Error).message}
+          correlationId={(activeError as ApiClientError)?.correlationId}
+          onRetry={() => {
+            if (demoMode) {
+              void demoQuery.refetch()
+            } else {
+              void runsQuery.refetch()
+              void alertsQuery.refetch()
+              void toolsQuery.refetch()
+            }
+          }}
+        />
       )}
 
-      {data && (
+      {!isLoading && !activeError && summary && (
         <>
-          {/* Operational Status Strip */}
           <section
             aria-label="Workspace operational summary"
             className="grid grid-cols-2 rounded-xl border border-border bg-surface sm:grid-cols-5"
@@ -99,71 +150,71 @@ export function OverviewPage() {
             <div className="border-b border-r border-border p-3.5 sm:border-b-0">
               <div className="text-xs text-muted-foreground">Active Runs</div>
               <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-                {data.summary.activeRunsCount}
+                {summary.activeRunsCount}
               </div>
             </div>
             <div className="border-b border-border p-3.5 sm:border-b-0 sm:border-r">
-              <div className="text-xs text-muted-foreground">Reads Processed</div>
+              <div className="text-xs text-muted-foreground">Total Runs</div>
               <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-                {data.summary.totalReadsProcessed.toLocaleString()}
+                {activeRuns.length}
               </div>
             </div>
             <div className="border-b border-r border-border p-3.5 sm:border-b-0">
               <div className="text-xs text-muted-foreground">Queue Backlog</div>
               <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-                {data.summary.queueBacklogBatches} batches
+                {summary.queueBacklogBatches} batches
               </div>
             </div>
             <div className="border-r border-border p-3.5">
-              <div className="text-xs text-muted-foreground">Workers Healthy</div>
+              <div className="text-xs text-muted-foreground">Tools Available</div>
               <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
-                {data.summary.workersHealthyLabel}
+                {summary.workersHealthyLabel}
               </div>
             </div>
             <div className="p-3.5">
               <div className="text-xs text-muted-foreground">Open Evidence Alerts</div>
               <div className="mt-1 font-mono text-base font-semibold tabular-nums">
-                {data.summary.openAlertsCount}
+                {summary.openAlertsCount}
               </div>
             </div>
           </section>
 
-          {/* Throughput Chart + Pipeline Stage Health */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <ThroughputChartCard
-                title="Workspace Read Throughput & Cumulative Reads"
-                data={data.throughput}
-              />
+          {demoMode && demoQuery.data && (
+            <div className="grid gap-4 lg:grid-cols-3">
+              <div className="lg:col-span-2">
+                <ThroughputChartCard
+                  title="Workspace Read Throughput & Cumulative Reads"
+                  data={demoQuery.data.throughput}
+                />
+              </div>
+
+              <section className="rounded-xl border border-border bg-surface p-4">
+                <h2 className="mb-3 text-sm font-semibold text-foreground">Pipeline Stage Health</h2>
+                <ul className="space-y-2.5 text-xs">
+                  {demoQuery.data.stageHealth.map((st) => (
+                    <li
+                      key={st.stage}
+                      className="flex items-center justify-between gap-2 border-b border-border pb-2 last:border-none last:pb-0"
+                    >
+                      <div>
+                        <div className="font-medium text-foreground">{st.stage}</div>
+                        <div className="text-[11px] text-muted-foreground">{st.note}</div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {st.avgLatencyMs > 0 && (
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {st.avgLatencyMs}ms
+                          </span>
+                        )}
+                        <StatusBadge status={st.status} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             </div>
+          )}
 
-            <section className="rounded-xl border border-border bg-surface p-4">
-              <h2 className="mb-3 text-sm font-semibold text-foreground">Pipeline Stage Health</h2>
-              <ul className="space-y-2.5 text-xs">
-                {data.stageHealth.map((st) => (
-                  <li
-                    key={st.stage}
-                    className="flex items-center justify-between gap-2 border-b border-border pb-2 last:border-none last:pb-0"
-                  >
-                    <div>
-                      <div className="font-medium text-foreground">{st.stage}</div>
-                      <div className="text-[11px] text-muted-foreground">{st.note}</div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {st.avgLatencyMs > 0 && (
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {st.avgLatencyMs}ms
-                        </span>
-                      )}
-                      <StatusBadge status={st.status} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
-
-          {/* Active Runs Table */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-foreground">Recent &amp; Active Runs</h2>
@@ -175,51 +226,64 @@ export function OverviewPage() {
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
-            <DataTable
-              data={data.activeRuns}
-              columns={ACTIVE_RUN_COLUMNS}
-              pageSize={4}
-              onRowClick={(run) => navigate(`/runs/${run.id}`)}
-            />
+            {activeRuns.length === 0 ? (
+              <EmptyState
+                title="No sequencing runs yet"
+                description="Create or replay a run via the API to stream batches and evidence."
+              />
+            ) : (
+              <DataTable
+                data={activeRuns}
+                columns={ACTIVE_RUN_COLUMNS}
+                pageSize={4}
+                onRowClick={(run) => navigate(`/runs/${run.id}`)}
+              />
+            )}
           </section>
 
-          {/* Recent Activity + Alert Preview */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <section className="rounded-xl border border-border bg-surface p-4">
-              <h2 className="mb-3 text-sm font-semibold text-foreground">Recent Activity</h2>
-              <ul className="space-y-2 text-xs">
-                {data.recentActivity.map((act) => (
-                  <li
-                    key={act.id}
-                    className="flex items-start justify-between gap-3 border-b border-border pb-2 last:border-none last:pb-0"
-                  >
-                    <div>
-                      <span className="font-mono font-semibold text-foreground">{act.runCode}</span>{' '}
-                      <span className="text-muted-foreground">{act.message}</span>
-                    </div>
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {act.timestamp}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            {demoMode && demoQuery.data && (
+              <section className="rounded-xl border border-border bg-surface p-4">
+                <h2 className="mb-3 text-sm font-semibold text-foreground">Recent Activity</h2>
+                <ul className="space-y-2 text-xs">
+                  {demoQuery.data.recentActivity.map((act) => (
+                    <li
+                      key={act.id}
+                      className="flex items-start justify-between gap-3 border-b border-border pb-2 last:border-none last:pb-0"
+                    >
+                      <div>
+                        <span className="font-mono font-semibold text-foreground">
+                          {act.runCode}
+                        </span>{' '}
+                        <span className="text-muted-foreground">{act.message}</span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {act.timestamp}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             <section className="rounded-xl border border-border bg-surface p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Alert Preview (State ≠ Severity)
-                </h2>
-                <Link
-                  to="/alerts"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                >
-                  <span>Alert center</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
-              </div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-foreground">
+                Alert Preview (State ≠ Severity)
+              </h2>
+              <Link
+                to="/alerts"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                <span>Alert center</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+            {recentAlerts.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No alerts recorded.</p>
+            ) : (
               <ul className="space-y-2 text-xs">
-                {data.recentAlerts.map((alert) => (
+                {recentAlerts.map((alert) => (
                   <li
                     key={alert.id}
                     className="flex items-center justify-between gap-2 border-b border-border pb-2 last:border-none last:pb-0"
@@ -239,7 +303,8 @@ export function OverviewPage() {
                   </li>
                 ))}
               </ul>
-            </section>
+            )}
+          </section>
           </div>
         </>
       )}

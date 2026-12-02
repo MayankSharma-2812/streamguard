@@ -5,7 +5,11 @@ import { SourceModeBadge } from '@/components/data-display/status-badges'
 import { ErrorState, LoadingState } from '@/components/feedback/state-views'
 import { PageContainer } from '@/components/layout/page-container'
 import { Badge } from '@/components/ui/badge'
+import type { ApiClientError } from '@/lib/api-client'
 import { fetchDemoReferences, type DemoToolReference } from '@/lib/fixtures'
+import { mapApiTool } from '@/lib/mappers'
+import { useReferenceToolsQuery } from '@/lib/queries'
+import { useShellStore } from '@/stores/shell-store'
 
 const REFERENCE_COLUMNS: ColumnDef<DemoToolReference, unknown>[] = [
   {
@@ -50,27 +54,39 @@ const REFERENCE_COLUMNS: ColumnDef<DemoToolReference, unknown>[] = [
 ]
 
 export function ReferencesPage() {
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoMode = useShellStore((s) => s.demoMode)
+  const demoQuery = useQuery({
     queryKey: ['demo-references'],
     queryFn: fetchDemoReferences,
+    enabled: demoMode,
   })
+  const liveQuery = useReferenceToolsQuery()
+
+  const active = demoMode ? demoQuery : liveQuery
+  const rows: DemoToolReference[] | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data?.map(mapApiTool)
 
   return (
     <PageContainer
       title="Reference Databases & Tools"
       description="Inspect configured bioinformatics binaries, pinned reference releases, checksums, and validation dates."
       breadcrumbs={[{ label: 'StreamGuard', to: '/overview' }, { label: 'References & Tools' }]}
-      actions={<SourceModeBadge mode="demo_data" />}
+      actions={demoMode ? <SourceModeBadge mode="demo_data" /> : undefined}
     >
       <div className="rounded-xl border border-info-border bg-info-surface px-4 py-2.5 text-xs text-info">
         <strong>Governance Policy:</strong> Large bioinformatics databases (Kraken2, CARD, AMRFinderPlus) are never downloaded automatically. Missing binaries fail transparently.
       </div>
 
-      {isLoading && <LoadingState label="Loading tool & reference status..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {active.isLoading && <LoadingState label="Loading tool & reference status..." />}
+      {active.isError && (
+        <ErrorState
+          message={(active.error as Error).message}
+          correlationId={(active.error as ApiClientError)?.correlationId}
+          onRetry={() => void active.refetch()}
+        />
       )}
-      {data && <DataTable data={data} columns={REFERENCE_COLUMNS} pageSize={10} />}
+      {rows && <DataTable data={rows} columns={REFERENCE_COLUMNS} pageSize={10} />}
     </PageContainer>
   )
 }

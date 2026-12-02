@@ -10,33 +10,52 @@ import { PageContainer } from '@/components/layout/page-container'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AmrFindingsView } from '@/features/amr/amr-table-and-drawer'
+import type { ApiClientError } from '@/lib/api-client'
 import {
   fetchDemoAmrFindings,
   fetchDemoSample,
   fetchDemoSampleProvenance,
   fetchDemoSamples,
   fetchDemoTaxonomy,
-  type DemoSample,
   type DemoTaxonFinding,
 } from '@/lib/fixtures'
+import {
+  type SampleView,
+  mapApiAmrFinding,
+  mapApiSample,
+} from '@/lib/mappers'
+import {
+  useAllSamplesQuery,
+  useSampleAmrQuery,
+  useSampleQuery,
+  useSampleTaxonomyQuery,
+} from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useShellStore } from '@/stores/shell-store'
 
 export function SamplesListPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const selectedWorkspace = useShellStore((s) => s.selectedWorkspace)
   const [searchParams, setSearchParams] = useSearchParams()
   const typeFilter = searchParams.get('type') ?? 'all'
   const { search } = useLocation()
   const navigate = useNavigate()
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-samples', selectedWorkspace],
     queryFn: () => fetchDemoSamples(selectedWorkspace),
+    enabled: demoMode,
   })
+  const liveQuery = useAllSamplesQuery()
 
-  const filtered = (data ?? []).filter((s) => typeFilter === 'all' || s.sourceType === typeFilter)
+  const active = demoMode ? demoQuery : liveQuery
+  const samples: SampleView[] | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data?.map(mapApiSample)
 
-  const columns: ColumnDef<DemoSample, unknown>[] = [
+  const filtered = (samples ?? []).filter((s) => typeFilter === 'all' || s.sourceType === typeFilter)
+
+  const columns: ColumnDef<SampleView, unknown>[] = [
     {
       accessorKey: 'sampleCode',
       header: 'Sample Code',
@@ -82,9 +101,13 @@ export function SamplesListPage() {
   return (
     <PageContainer
       title="Samples"
-      description={`Registered biological samples in workspace "${selectedWorkspace}" (DEMO DATA fixtures).`}
+      description={
+        demoMode
+          ? `Registered biological samples in workspace "${selectedWorkspace}" (DEMO DATA fixtures).`
+          : 'Registered biological samples from live StreamGuard API.'
+      }
       breadcrumbs={[{ label: 'StreamGuard', to: '/overview' }, { label: 'Samples' }]}
-      actions={<SourceModeBadge mode="demo_data" />}
+      actions={demoMode ? <SourceModeBadge mode="demo_data" /> : undefined}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Source type:</span>
@@ -100,14 +123,18 @@ export function SamplesListPage() {
         ))}
       </div>
 
-      {isLoading && <LoadingState label="Loading demo samples..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {active.isLoading && <LoadingState label="Loading samples..." />}
+      {active.isError && (
+        <ErrorState
+          message={(active.error as Error).message}
+          correlationId={(active.error as ApiClientError)?.correlationId}
+          onRetry={() => void active.refetch()}
+        />
       )}
-      {!isLoading && !isError && filtered.length === 0 && (
+      {!active.isLoading && !active.isError && filtered.length === 0 && (
         <EmptyState
           title="No samples in this filter"
-          description="Switch workspace or reset the source type filter."
+          description="Switch workspace, reset the source type filter, or register a sample via the API."
           action={
             <Button size="sm" onClick={() => setSearchParams({})}>
               Reset Filter
@@ -115,7 +142,7 @@ export function SamplesListPage() {
           }
         />
       )}
-      {!isLoading && !isError && filtered.length > 0 && (
+      {!active.isLoading && !active.isError && filtered.length > 0 && (
         <DataTable
           data={filtered}
           columns={columns}
@@ -136,21 +163,29 @@ const SAMPLE_TABS = [
 ]
 
 export function SampleDetailLayout() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { sampleId = 'demo-sample-001' } = useParams()
   const location = useLocation()
   const returnSearch = (location.state as { returnSearch?: string } | null)?.returnSearch ?? ''
 
-  const { data: sample } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-sample', sampleId],
     queryFn: () => fetchDemoSample(sampleId),
+    enabled: demoMode,
   })
+  const liveQuery = useSampleQuery(sampleId)
+  const sample: SampleView | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data
+      ? mapApiSample(liveQuery.data)
+      : undefined
 
   return (
     <PageContainer
       title={`Sample Explorer · ${sample?.sampleCode ?? sampleId}`}
       description={
         sample
-          ? `${sample.sourceType} · ${sample.locationLabel} · Checkpoint: ${sample.latestCheckpoint} (DEMO DATA)`
+          ? `${sample.sourceType} · ${sample.locationLabel} · Checkpoint: ${sample.latestCheckpoint}${demoMode ? ' (DEMO DATA)' : ''}`
           : 'Loading sample metadata...'
       }
       breadcrumbs={[
@@ -158,7 +193,7 @@ export function SampleDetailLayout() {
         { label: 'Samples', to: `/samples${returnSearch}` },
         { label: sample?.sampleCode ?? sampleId },
       ]}
-      actions={<SourceModeBadge mode="demo_data" />}
+      actions={demoMode ? <SourceModeBadge mode="demo_data" /> : undefined}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Sample sections">
@@ -195,13 +230,32 @@ export function SampleDetailLayout() {
 }
 
 export function SampleSummaryTab() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { sampleId = 'demo-sample-001' } = useParams()
-  const { data: sample, isLoading } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-sample', sampleId],
     queryFn: () => fetchDemoSample(sampleId),
+    enabled: demoMode,
   })
+  const liveQuery = useSampleQuery(sampleId)
+  const active = demoMode ? demoQuery : liveQuery
+  const sample: SampleView | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data
+      ? mapApiSample(liveQuery.data)
+      : undefined
 
-  if (isLoading || !sample) return <LoadingState label="Loading sample summary..." />
+  if (active.isLoading) return <LoadingState label="Loading sample summary..." />
+  if (active.isError) {
+    return (
+      <ErrorState
+        message={(active.error as Error).message}
+        correlationId={(active.error as ApiClientError)?.correlationId}
+        onRetry={() => void active.refetch()}
+      />
+    )
+  }
+  if (!sample) return <LoadingState label="Loading sample summary..." />
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -288,16 +342,55 @@ const TAXONOMY_COLUMNS: ColumnDef<DemoTaxonFinding, unknown>[] = [
 ]
 
 export function SampleTaxonomyTab() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { sampleId = 'demo-sample-001' } = useParams()
   const [rankFilter, setRankFilter] = useState('all')
 
-  const { data, isLoading } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-taxonomy', sampleId],
     queryFn: () => fetchDemoTaxonomy(sampleId),
+    enabled: demoMode,
   })
+  const liveQuery = useSampleTaxonomyQuery(sampleId)
+  const active = demoMode ? demoQuery : liveQuery
 
-  if (isLoading) return <LoadingState label="Loading taxonomy..." />
-  const rows = (data ?? []).filter((r) => rankFilter === 'all' || r.supportedRank === rankFilter)
+  if (active.isLoading) return <LoadingState label="Loading taxonomy..." />
+  if (active.isError) {
+    return (
+      <ErrorState
+        message={(active.error as Error).message}
+        correlationId={(active.error as ApiClientError)?.correlationId}
+        onRetry={() => void active.refetch()}
+      />
+    )
+  }
+
+  if (!demoMode && liveQuery.data && liveQuery.data.status !== 'available') {
+    return (
+      <EmptyState
+        title={`Taxonomy: ${liveQuery.data.status.replace('_', ' ')}`}
+        description={liveQuery.data.reason}
+      />
+    )
+  }
+
+  const allTaxa: DemoTaxonFinding[] = demoMode
+    ? (demoQuery.data ?? [])
+    : (liveQuery.data?.taxa ?? []).map((t, idx) => ({
+        id: `${sampleId}-tax-${idx}`,
+        sampleId,
+        taxonName: t.taxon_name,
+        supportedRank:
+          t.rank === 'species' || t.rank === 'genus' || t.rank === 'family'
+            ? t.rank
+            : 'unclassified',
+        readCount: t.read_count,
+        classificationSharePct: (t.fraction_of_classified ?? 0) * 100,
+        ambiguityNote: 'Kraken2 k-mer classification',
+        databaseVersion: liveQuery.data?.database_release ?? 'unknown',
+      }))
+
+  const rows = allTaxa.filter((r) => rankFilter === 'all' || r.supportedRank === rankFilter)
 
   return (
     <div className="space-y-4">
@@ -333,19 +426,48 @@ export function SampleTaxonomyTab() {
 }
 
 export function SampleAmrTab() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { sampleId = 'demo-sample-001' } = useParams()
-  const { data: sample, isLoading: sampleLoading } = useQuery({
+  const demoSampleQuery = useQuery({
     queryKey: ['demo-sample', sampleId],
     queryFn: () => fetchDemoSample(sampleId),
+    enabled: demoMode,
   })
-  const { data: findings, isLoading: amrLoading } = useQuery({
+  const demoAmrQuery = useQuery({
     queryKey: ['demo-amr-sample', sampleId],
     queryFn: () => fetchDemoAmrFindings(sampleId),
+    enabled: demoMode,
   })
+  const liveSampleQuery = useSampleQuery(sampleId)
+  const liveAmrQuery = useSampleAmrQuery(sampleId)
 
-  if (sampleLoading || amrLoading) return <LoadingState label="Loading sample AMR findings..." />
+  const isLoading = demoMode
+    ? demoSampleQuery.isLoading || demoAmrQuery.isLoading
+    : liveSampleQuery.isLoading || liveAmrQuery.isLoading
+  const activeError = demoMode
+    ? demoSampleQuery.error ?? demoAmrQuery.error
+    : liveSampleQuery.error ?? liveAmrQuery.error
 
-  if (sample && !sample.stagesConfigured.amr) {
+  if (isLoading) return <LoadingState label="Loading sample AMR findings..." />
+  if (activeError) {
+    return (
+      <ErrorState
+        message={(activeError as Error).message}
+        correlationId={(activeError as ApiClientError)?.correlationId}
+        onRetry={() => {
+          if (demoMode) {
+            void demoSampleQuery.refetch()
+            void demoAmrQuery.refetch()
+          } else {
+            void liveSampleQuery.refetch()
+            void liveAmrQuery.refetch()
+          }
+        }}
+      />
+    )
+  }
+
+  if (demoMode && demoSampleQuery.data && !demoSampleQuery.data.stagesConfigured.amr) {
     return (
       <div className="rounded-xl border border-border bg-surface p-5">
         <div className="flex items-start gap-3">
@@ -355,7 +477,7 @@ export function SampleAmrTab() {
               AMR Stage: Not configured / Not available
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              No AMR reference catalog or alignment adapter was configured for {sample.sampleCode}. This is an unassessed stage, not a negative AMR result.
+              No AMR reference catalog or alignment adapter was configured for {demoSampleQuery.data.sampleCode}. This is an unassessed stage, not a negative AMR result.
             </p>
           </div>
         </div>
@@ -363,7 +485,22 @@ export function SampleAmrTab() {
     )
   }
 
-  return <AmrFindingsView findings={findings ?? []} />
+  if (!demoMode && liveAmrQuery.data && liveAmrQuery.data.status !== 'available') {
+    return (
+      <EmptyState
+        title={`AMR Stage: ${liveAmrQuery.data.status.replace('_', ' ')}`}
+        description={liveAmrQuery.data.reason}
+      />
+    )
+  }
+
+  const findings = demoMode
+    ? (demoAmrQuery.data ?? [])
+    : (liveAmrQuery.data?.findings ?? []).map((f) =>
+        mapApiAmrFinding(f, liveSampleQuery.data?.sample_code),
+      )
+
+  return <AmrFindingsView findings={findings} />
 }
 
 export function SampleVariantsTab() {
