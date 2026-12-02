@@ -7,6 +7,7 @@ import { ExperimentDetailPage, ExperimentsListPage } from '@/features/experiment
 import { OverviewPage } from '@/features/overview/overview-page'
 import { RouteShellPage } from '@/features/placeholders/route-shell-page'
 import { NewRunPage, RunDetailPage, RunsListPage } from '@/features/runs/runs-routes'
+import { StrainsAnalysisPage } from '@/features/strains/strains-page'
 import {
   SampleAmrTab,
   SampleDetailLayout,
@@ -46,14 +47,7 @@ export const appRoutes = [
       },
       {
         path: 'strains',
-        element: (
-          <RouteShellPage
-            title="Strain Analysis"
-            description="Variant observations and long-read strain phasing."
-            plannedPrompt="Prompt 05 / 14"
-            boundaryNote="Strain reconstruction requires de novo assembly input (Strainy) and is not configured in this MVP shell."
-          />
-        ),
+        element: <StrainsAnalysisPage />,
       },
       { path: 'alerts', element: <AlertsListPage /> },
       { path: 'alerts/:alertId', element: <AlertDetailPage /> },
