@@ -199,10 +199,41 @@ export const DemoExperimentSchema = z.object({
   id: z.string(),
   name: z.string(),
   datasetRef: z.string(),
+  replayProfile: z.string(),
   status: z.enum(['healthy', 'running', 'not_assessed']),
+  hasGroundTruth: z.boolean(),
+  batchVsIncrementalNote: z.string(),
+  checkpoints: z.array(
+    z.object({
+      readCount: z.number().int().nonnegative(),
+      elapsedSimSec: z.number().int().nonnegative(),
+      candidateCount: z.number().int().nonnegative(),
+      supportedCount: z.number().int().nonnegative(),
+    }),
+  ),
+  metrics: z
+    .object({
+      precision: z.number(),
+      recall: z.number(),
+      f1: z.number(),
+      falseAlertRate: z.number(),
+    })
+    .nullable(),
   isDemoFixture: z.literal(true),
 })
 export type DemoExperiment = z.infer<typeof DemoExperimentSchema>
+
+export const DemoToolReferenceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(['tool', 'database']),
+  version: z.string(),
+  availability: z.enum(['available', 'unavailable', 'not_configured']),
+  referenceRelease: z.string(),
+  checksum: z.string(),
+  validationDate: z.string(),
+})
+export type DemoToolReference = z.infer<typeof DemoToolReferenceSchema>
 
 const DEMO_RUNS: DemoRun[] = DemoRunSchema.array().parse([
   {
@@ -587,7 +618,97 @@ const DEMO_ALERTS = DemoAlertSchema.array().parse([
 ])
 
 const DEMO_EXPERIMENTS = DemoExperimentSchema.array().parse([
-  { id: 'demo-exp-001', name: 'DEMO ZymoBIOMICS incremental checkpoint check', datasetRef: 'PRJNA804004 (placeholder fixture)', status: 'not_assessed', isDemoFixture: true },
+  {
+    id: 'demo-exp-001',
+    name: 'DEMO ZymoBIOMICS incremental checkpoint check',
+    datasetRef: 'PRJNA804004 (mock community fixture)',
+    replayProfile: 'mvp-fastq-replay-v1 · 250 reads/batch · 5x',
+    status: 'healthy',
+    hasGroundTruth: true,
+    batchVsIncrementalNote:
+      'Incremental checkpoints at 2,500 and 5,000 reads matched final batch-mode fixture taxonomy ranks.',
+    checkpoints: [
+      { readCount: 1000, elapsedSimSec: 60, candidateCount: 2, supportedCount: 1 },
+      { readCount: 2500, elapsedSimSec: 150, candidateCount: 3, supportedCount: 2 },
+      { readCount: 5000, elapsedSimSec: 300, candidateCount: 3, supportedCount: 3 },
+    ],
+    metrics: {
+      precision: 0.92,
+      recall: 0.88,
+      f1: 0.9,
+      falseAlertRate: 0.04,
+    },
+    isDemoFixture: true,
+  },
+  {
+    id: 'demo-exp-002',
+    name: 'DEMO Wastewater unlabelled surveillance replay',
+    datasetRef: 'PRJNA1216731 (unlabelled wastewater fixture)',
+    replayProfile: 'mvp-fastq-replay-v1 · 250 reads/batch · 5x',
+    status: 'not_assessed',
+    hasGroundTruth: false,
+    batchVsIncrementalNote:
+      'Incremental replay completed; ground-truth phenotypic/host labels are unavailable for this real-world sample.',
+    checkpoints: [
+      { readCount: 1250, elapsedSimSec: 75, candidateCount: 1, supportedCount: 0 },
+      { readCount: 3000, elapsedSimSec: 134, candidateCount: 2, supportedCount: 0 },
+    ],
+    metrics: null,
+    isDemoFixture: true,
+  },
+])
+
+const DEMO_REFERENCES: DemoToolReference[] = DemoToolReferenceSchema.array().parse([
+  {
+    id: 'ref-1',
+    name: 'fastq-replay-adapter',
+    kind: 'tool',
+    version: '0.1.0-demo',
+    availability: 'available',
+    referenceRelease: 'N/A (parser)',
+    checksum: 'sha256:fixture-internal',
+    validationDate: '2026-12-02',
+  },
+  {
+    id: 'ref-2',
+    name: 'minimap2',
+    kind: 'tool',
+    version: 'not installed',
+    availability: 'unavailable',
+    referenceRelease: 'N/A',
+    checksum: '—',
+    validationDate: 'Not validated',
+  },
+  {
+    id: 'ref-3',
+    name: 'kraken2',
+    kind: 'tool',
+    version: 'not installed',
+    availability: 'unavailable',
+    referenceRelease: 'N/A',
+    checksum: '—',
+    validationDate: 'Not validated',
+  },
+  {
+    id: 'ref-4',
+    name: 'CARD AMR Reference Catalog',
+    kind: 'database',
+    version: 'not configured',
+    availability: 'not_configured',
+    referenceRelease: 'Manual download required',
+    checksum: '—',
+    validationDate: 'Not validated',
+  },
+  {
+    id: 'ref-5',
+    name: 'NCBI AMRFinderPlus DB',
+    kind: 'database',
+    version: 'not configured',
+    availability: 'not_configured',
+    referenceRelease: 'Manual download required',
+    checksum: '—',
+    validationDate: 'Not validated',
+  },
 ])
 
 export const WORKSPACES = ['local-research', 'mock-community-eval'] as const
@@ -681,4 +802,12 @@ export async function fetchDemoAlert(alertId: string): Promise<DemoAlert> {
 
 export async function fetchDemoExperiments(): Promise<DemoExperiment[]> {
   return DEMO_EXPERIMENTS
+}
+
+export async function fetchDemoExperiment(experimentId: string): Promise<DemoExperiment> {
+  return DEMO_EXPERIMENTS.find((e) => e.id === experimentId) ?? DEMO_EXPERIMENTS[0]
+}
+
+export async function fetchDemoReferences(): Promise<DemoToolReference[]> {
+  return DEMO_REFERENCES
 }

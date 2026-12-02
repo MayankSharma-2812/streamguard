@@ -78,3 +78,20 @@ test('verifies /strains Not configured state and /alerts drawer acknowledgement'
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 })
+
+test('verifies /experiments, /references, and /settings validation', async ({ page }) => {
+  await page.goto('/experiments/demo-exp-002')
+  await expect(page.getByText(/Unavailable \/ Not measured:/i)).toBeVisible()
+
+  await page.goto('/references')
+  await expect(page.getByText('CARD AMR Reference Catalog')).toBeVisible()
+
+  await page.goto('/settings')
+  await page.getByLabel(/Default Batch Size/i).fill('10')
+  await page.getByRole('button', { name: /Validate & Save Local Preferences/i }).click()
+  await expect(page.getByText('Minimum 50 reads/batch')).toBeVisible()
+
+  await page.getByLabel(/Default Batch Size/i).fill('500')
+  await page.getByRole('button', { name: /Validate & Save Local Preferences/i }).click()
+  await expect(page.getByText(/Backend worker & replay defaults are unchanged/i)).toBeVisible()
+})
