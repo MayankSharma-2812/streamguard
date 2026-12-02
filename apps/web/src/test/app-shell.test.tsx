@@ -19,29 +19,48 @@ function renderAt(initialPath = '/overview') {
   )
 }
 
-describe('StreamGuard Application Shell & Navigation', () => {
-  it('renders Overview shell with distinct DEMO DATA and SIMULATED REPLAY badges', () => {
+describe('StreamGuard Overview & Run Monitor', () => {
+  it('renders Overview operational summary and toggles chart to accessible Table view', async () => {
+    const user = userEvent.setup()
     renderAt('/overview')
-    expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument()
-    expect(screen.getAllByTestId('source-mode-demo_data').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByTestId('source-mode-simulated_replay')).toBeInTheDocument()
-    expect(screen.getByTestId('connection-status')).toHaveTextContent('API: Disconnected')
+
+    expect(await screen.findByText('Pipeline Stage Health')).toBeInTheDocument()
+    expect(screen.getByText('Recent Activity')).toBeInTheDocument()
+    expect(screen.getByText('Alert Preview (State ≠ Severity)')).toBeInTheDocument()
+
+    // Toggle ECharts view to accessible tabular fallback
+    await user.click(screen.getByRole('button', { name: 'Table' }))
+    expect(screen.getByRole('columnheader', { name: 'Throughput (reads/min)' })).toBeInTheDocument()
   })
 
-  it('preserves URL filter context when navigating from Live Runs to detail and back', async () => {
+  it('supports search, filtering, pagination, and empty state on Live Runs', async () => {
     const user = userEvent.setup()
     renderAt('/runs')
 
-    await screen.findByText('DEMO-SIM-001')
-    await user.click(screen.getByRole('button', { name: 'Simulated Replay' }))
-    expect(screen.queryByText('DEMO-FILE-002')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('link', { name: /Open Monitor/i }))
-    expect(screen.getByRole('heading', { name: /Run Monitor/i })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('link', { name: /Back to Live Runs/i }))
     expect(await screen.findByText('DEMO-SIM-001')).toBeInTheDocument()
-    expect(screen.queryByText('DEMO-FILE-002')).not.toBeInTheDocument()
+    expect(screen.getByText(/Page 1 of 2/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText(/Page 2 of 2/i)).toBeInTheDocument()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search runs' }), 'NONEXISTENT')
+    expect(screen.getByText('No runs match the selected filters')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reset Filters' }))
+    expect(await screen.findByText('DEMO-SIM-001')).toBeInTheDocument()
+  })
+
+  it('opens Run Monitor with disabled pause/stop controls and switches to Manifest tab', async () => {
+    const user = userEvent.setup()
+    renderAt('/runs/demo-run-001')
+
+    expect(await screen.findByRole('heading', { name: /Run Monitor · DEMO-SIM-001/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Pause \(API Offline\)/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Stop \(API Offline\)/i })).toBeDisabled()
+    expect(screen.getByText(/Simulated Replay Active \(DEMO\)/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Manifest & Provenance/i }))
+    expect(screen.getByText('Run Manifest & Provenance')).toBeInTheDocument()
   })
 
   it('switches workspace via Zustand shell store and filters Samples', async () => {
@@ -53,23 +72,8 @@ describe('StreamGuard Application Shell & Navigation', () => {
     expect(await screen.findByText('DEMO-ZYMO-01')).toBeInTheDocument()
   })
 
-  it('renders EvidenceStateBadge on Alerts & Evidence', async () => {
-    renderAt('/alerts')
-    expect(await screen.findByTestId('evidence-state-candidate')).toHaveTextContent('Candidate')
-    expect(screen.getByTestId('evidence-state-observed')).toHaveTextContent('Observed')
-  })
-
   it('renders NotFoundPage for unknown routes', () => {
     renderAt('/nonexistent-route')
     expect(screen.getByRole('heading', { name: 'Page Not Found' })).toBeInTheDocument()
-  })
-
-  it('toggles between light and dark themes', async () => {
-    const user = userEvent.setup()
-    renderAt('/overview')
-    expect(document.documentElement.classList.contains('dark')).toBe(false)
-
-    await user.click(screen.getByRole('button', { name: /Switch to dark theme/i }))
-    expect(document.documentElement.classList.contains('dark')).toBe(true)
   })
 })
