@@ -22,6 +22,7 @@ import { ConnectionStatus, SourceModeBadge } from '@/components/data-display/sta
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { WORKSPACES } from '@/lib/fixtures'
+import { useBackendHealthQuery } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useShellStore } from '@/stores/shell-store'
 
@@ -48,11 +49,21 @@ export function AppShell() {
     sidebarCollapsed,
     mobileDrawerOpen,
     selectedWorkspace,
+    demoMode,
     toggleSidebarCollapsed,
     setMobileDrawerOpen,
     setSelectedWorkspace,
+    setDemoMode,
   } = useShellStore()
   const { theme, toggleTheme } = useTheme()
+  const healthQuery = useBackendHealthQuery()
+  const connectionState = demoMode
+    ? 'disconnected'
+    : healthQuery.isSuccess
+      ? 'connected'
+      : healthQuery.isPending
+        ? 'reconnecting'
+        : 'disconnected'
 
   useEffect(() => {
     if (!mobileDrawerOpen) return
@@ -202,8 +213,16 @@ export function AppShell() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <SourceModeBadge mode="demo_data" />
-            <ConnectionStatus state="disconnected" />
+            {demoMode && <SourceModeBadge mode="demo_data" />}
+            <ConnectionStatus state={connectionState} />
+            <Button
+              variant={demoMode ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => setDemoMode(!demoMode)}
+              aria-pressed={demoMode}
+            >
+              {demoMode ? 'Exit Demo Mode' : 'Demo Mode'}
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -225,12 +244,24 @@ export function AppShell() {
           </div>
         </header>
 
-        <div
-          role="status"
-          className="border-b border-warning-border bg-warning-surface px-4 py-1.5 text-xs font-medium text-warning"
-        >
-          DEMO DATA — Typed fixture adapters active. Backend API and sequencing workers are not connected yet.
-        </div>
+        {demoMode ? (
+          <div
+            role="status"
+            className="border-b border-warning-border bg-warning-surface px-4 py-1.5 text-xs font-medium text-warning"
+          >
+            DEMO DATA — Explicit demo mode active. Fixture data is isolated from live API responses.
+          </div>
+        ) : (
+          healthQuery.isError && (
+            <div
+              role="alert"
+              className="border-b border-danger-border bg-danger-surface px-4 py-1.5 text-xs font-medium text-danger"
+            >
+              Backend API unreachable ({healthQuery.error.message}). Live mode does not fall back to
+              demo fixtures.
+            </div>
+          )
+        )}
 
         <main id="main-content" className="flex-1" tabIndex={-1}>
           <Outlet />

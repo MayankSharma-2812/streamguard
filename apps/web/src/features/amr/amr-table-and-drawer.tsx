@@ -7,9 +7,9 @@ import { EvidenceStateBadge } from '@/components/data-display/status-badges'
 import { EmptyState } from '@/components/feedback/state-views'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { DemoAmrFinding } from '@/lib/fixtures'
+import type { AmrFindingViewItem } from '@/lib/mappers'
 
-const HOST_LINKAGE_LABEL: Record<DemoAmrFinding['hostLinkageStatus'], string> = {
+const HOST_LINKAGE_LABEL: Record<AmrFindingViewItem['hostLinkageStatus'], string> = {
   unlinked: 'Unlinked (co-occurrence only)',
   contig_linked: 'Contig-linked',
   isolate_confirmed: 'Isolate-confirmed',
@@ -19,13 +19,13 @@ export function AmrFindingsView({
   findings,
   showSampleColumn = false,
 }: {
-  findings: DemoAmrFinding[]
+  findings: AmrFindingViewItem[]
   showSampleColumn?: boolean
 }) {
   const [searchText, setSearchText] = useState('')
   const [stateFilter, setStateFilter] = useState<string>('all')
   const [linkageFilter, setLinkageFilter] = useState<string>('all')
-  const [selected, setSelected] = useState<DemoAmrFinding | null>(null)
+  const [selected, setSelected] = useState<AmrFindingViewItem | null>(null)
 
   const filtered = findings.filter((f) => {
     const q = searchText.trim().toLowerCase()
@@ -39,16 +39,16 @@ export function AmrFindingsView({
     return matchesSearch && matchesState && matchesLinkage
   })
 
-  const columns: ColumnDef<DemoAmrFinding, unknown>[] = [
+  const columns: ColumnDef<AmrFindingViewItem, unknown>[] = [
     ...(showSampleColumn
       ? [
           {
             accessorKey: 'sampleCode',
             header: 'Sample',
-            cell: ({ row }: { row: { original: DemoAmrFinding } }) => (
+            cell: ({ row }: { row: { original: AmrFindingViewItem } }) => (
               <span className="font-mono text-xs">{row.original.sampleCode}</span>
             ),
-          } satisfies ColumnDef<DemoAmrFinding, unknown>,
+          } satisfies ColumnDef<AmrFindingViewItem, unknown>,
         ]
       : []),
     {

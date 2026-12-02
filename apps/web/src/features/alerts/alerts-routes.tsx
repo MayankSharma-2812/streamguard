@@ -10,14 +10,20 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/stat
 import { PageContainer } from '@/components/layout/page-container'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import type { ApiClientError } from '@/lib/api-client'
 import { fetchDemoAlert, fetchDemoAlerts, type DemoAlert } from '@/lib/fixtures'
+import { type AlertView, mapApiAlert } from '@/lib/mappers'
+import { useAcknowledgeAlertMutation, useAlertQuery, useAlertsQuery } from '@/lib/queries'
+import { useShellStore } from '@/stores/shell-store'
 
 function AlertEvidenceBody({
   alert,
   onAcknowledge,
+  isDemo,
 }: {
-  alert: DemoAlert
+  alert: AlertView
   onAcknowledge: (id: string) => void
+  isDemo: boolean
 }) {
   return (
     <div className="space-y-4 text-xs">
@@ -96,8 +102,12 @@ function AlertEvidenceBody({
           <Check className="h-3.5 w-3.5" aria-hidden="true" />
           <span>
             {alert.acknowledgement === 'acknowledged'
-              ? 'Acknowledged (Fixture)'
-              : 'Acknowledge (Fixture Only)'}
+              ? isDemo
+                ? 'Acknowledged (Fixture)'
+                : 'Acknowledged'
+              : isDemo
+                ? 'Acknowledge (Fixture Only)'
+                : 'Acknowledge Alert'}
           </span>
         </Button>
       </div>
@@ -106,6 +116,7 @@ function AlertEvidenceBody({
 }
 
 export function AlertsListPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const { search } = useLocation()
@@ -115,10 +126,18 @@ export function AlertsListPage() {
   const categoryFilter = searchParams.get('category') ?? 'all'
   const ackFilter = searchParams.get('ack') ?? 'all'
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-alerts'],
     queryFn: fetchDemoAlerts,
+    enabled: demoMode,
   })
+  const liveQuery = useAlertsQuery()
+  const ackMutation = useAcknowledgeAlertMutation()
+
+  const active = demoMode ? demoQuery : liveQuery
+  const alerts: AlertView[] | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data?.map(mapApiAlert)
 
   const updateFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams)
@@ -128,21 +147,25 @@ export function AlertsListPage() {
   }
 
   const handleAcknowledge = (id: string) => {
-    queryClient.setQueryData<DemoAlert[]>(['demo-alerts'], (prev) =>
-      (prev ?? []).map((a) => (a.id === id ? { ...a, acknowledgement: 'acknowledged' } : a)),
-    )
+    if (demoMode) {
+      queryClient.setQueryData<DemoAlert[]>(['demo-alerts'], (prev) =>
+        (prev ?? []).map((a) => (a.id === id ? { ...a, acknowledgement: 'acknowledged' } : a)),
+      )
+    } else {
+      ackMutation.mutate({ alertId: id, status: 'acknowledged' })
+    }
   }
 
-  const filtered = (data ?? []).filter((a) => {
+  const filtered = (alerts ?? []).filter((a) => {
     const matchesState = stateFilter === 'all' || a.evidenceState === stateFilter
     const matchesCat = categoryFilter === 'all' || a.category === categoryFilter
     const matchesAck = ackFilter === 'all' || a.acknowledgement === ackFilter
     return matchesState && matchesCat && matchesAck
   })
 
-  const selectedAlert = (data ?? []).find((a) => a.id === selectedId) ?? null
+  const selectedAlert = (alerts ?? []).find((a) => a.id === selectedId) ?? null
 
-  const columns: ColumnDef<DemoAlert, unknown>[] = [
+  const columns: ColumnDef<AlertView, unknown>[] = [
     {
       accessorKey: 'title',
       header: 'Finding',
@@ -199,9 +222,13 @@ export function AlertsListPage() {
   return (
     <PageContainer
       title="Alerts & Evidence"
-      description="Evidence states are kept strictly separate from operational severity and acknowledgement (DEMO DATA)."
+      description={
+        demoMode
+          ? 'Evidence states are kept strictly separate from operational severity and acknowledgement (DEMO DATA).'
+          : 'Evidence states are kept strictly separate from operational severity and acknowledgement.'
+      }
       breadcrumbs={[{ label: 'StreamGuard', to: '/overview' }, { label: 'Alerts & Evidence' }]}
-      actions={<SourceModeBadge mode="demo_data" />}
+      actions={demoMode ? <SourceModeBadge mode="demo_data" /> : undefined}
     >
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-3">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -252,18 +279,22 @@ export function AlertsListPage() {
         </div>
       </div>
 
-      {isLoading && <LoadingState label="Loading demo alerts..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {active.isLoading && <LoadingState label="Loading alerts..." />}
+      {active.isError && (
+        <ErrorState
+          message={(active.error as Error).message}
+          correlationId={(active.error as ApiClientError)?.correlationId}
+          onRetry={() => void active.refetch()}
+        />
       )}
-      {!isLoading && !isError && filtered.length === 0 && (
+      {!active.isLoading && !active.isError && filtered.length === 0 && (
         <EmptyState
           title="No alerts match the current filters"
-          description="Reset filters to view available DEMO evidence alerts."
+          description="Reset filters or await new evidence evaluations."
           action={<Button size="sm" onClick={() => setSearchParams({})}>Reset Alert Filters</Button>}
         />
       )}
-      {!isLoading && !isError && filtered.length > 0 && (
+      {!active.isLoading && !active.isError && filtered.length > 0 && (
         <DataTable
           data={filtered}
           columns={columns}
@@ -279,7 +310,11 @@ export function AlertsListPage() {
         subtitle={selectedAlert ? `${selectedAlert.sampleCode} · ${selectedAlert.runCode}` : undefined}
       >
         {selectedAlert && (
-          <AlertEvidenceBody alert={selectedAlert} onAcknowledge={handleAcknowledge} />
+          <AlertEvidenceBody
+            alert={selectedAlert}
+            onAcknowledge={handleAcknowledge}
+            isDemo={demoMode}
+          />
         )}
       </DetailDrawer>
     </PageContainer>
@@ -287,40 +322,66 @@ export function AlertsListPage() {
 }
 
 export function AlertDetailPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { alertId = 'demo-alert-001' } = useParams()
   const location = useLocation()
   const queryClient = useQueryClient()
   const returnSearch = (location.state as { returnSearch?: string } | null)?.returnSearch ?? ''
 
-  const { data, isLoading } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-alert', alertId],
     queryFn: () => fetchDemoAlert(alertId),
+    enabled: demoMode,
   })
+  const liveQuery = useAlertQuery(alertId)
+  const ackMutation = useAcknowledgeAlertMutation()
+
+  const active = demoMode ? demoQuery : liveQuery
+  const alert: AlertView | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data
+      ? mapApiAlert(liveQuery.data)
+      : undefined
 
   const handleAcknowledge = (id: string) => {
-    queryClient.setQueryData<DemoAlert>(['demo-alert', id], (prev) =>
-      prev ? { ...prev, acknowledgement: 'acknowledged' } : prev,
-    )
-    queryClient.setQueryData<DemoAlert[]>(['demo-alerts'], (prev) =>
-      (prev ?? []).map((a) => (a.id === id ? { ...a, acknowledgement: 'acknowledged' } : a)),
-    )
+    if (demoMode) {
+      queryClient.setQueryData<DemoAlert>(['demo-alert', id], (prev) =>
+        prev ? { ...prev, acknowledgement: 'acknowledged' } : prev,
+      )
+      queryClient.setQueryData<DemoAlert[]>(['demo-alerts'], (prev) =>
+        (prev ?? []).map((a) => (a.id === id ? { ...a, acknowledgement: 'acknowledged' } : a)),
+      )
+    } else {
+      ackMutation.mutate({ alertId: id, status: 'acknowledged' })
+    }
   }
 
   return (
     <PageContainer
-      title={data?.title ?? `Alert Evidence · ${alertId}`}
-      description="Full evidence breakdown and operational acknowledgement (DEMO DATA fixture)."
+      title={alert?.title ?? `Alert Evidence · ${alertId}`}
+      description={
+        demoMode
+          ? 'Full evidence breakdown and operational acknowledgement (DEMO DATA fixture).'
+          : 'Full evidence breakdown and operational acknowledgement.'
+      }
       breadcrumbs={[
         { label: 'StreamGuard', to: '/overview' },
         { label: 'Alerts & Evidence', to: `/alerts${returnSearch}` },
         { label: alertId },
       ]}
-      actions={data && <EvidenceStateBadge state={data.evidenceState} />}
+      actions={alert && <EvidenceStateBadge state={alert.evidenceState} />}
     >
-      {isLoading && <LoadingState label="Loading alert detail..." />}
-      {data && (
+      {active.isLoading && <LoadingState label="Loading alert detail..." />}
+      {active.isError && (
+        <ErrorState
+          message={(active.error as Error).message}
+          correlationId={(active.error as ApiClientError)?.correlationId}
+          onRetry={() => void active.refetch()}
+        />
+      )}
+      {alert && (
         <div className="space-y-4 rounded-xl border border-border bg-surface p-5">
-          <AlertEvidenceBody alert={data} onAcknowledge={handleAcknowledge} />
+          <AlertEvidenceBody alert={alert} onAcknowledge={handleAcknowledge} isDemo={demoMode} />
           <div>
             <Link
               to={`/alerts${returnSearch}`}

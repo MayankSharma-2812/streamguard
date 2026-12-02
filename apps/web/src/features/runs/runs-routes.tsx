@@ -10,13 +10,24 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/stat
 import { PageContainer } from '@/components/layout/page-container'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import type { ApiClientError } from '@/lib/api-client'
 import {
   fetchDemoRunDetail,
   fetchDemoRuns,
   type DemoBatch,
-  type DemoRun,
+  type DemoRunDetail,
 } from '@/lib/fixtures'
+import { type RunView, mapApiBatch, mapApiRun } from '@/lib/mappers'
+import {
+  useRunBatchesQuery,
+  useRunManifestQuery,
+  useRunQcQuery,
+  useRunQuery,
+  useRunsQuery,
+} from '@/lib/queries'
+import { useRunEventsStream } from '@/lib/use-run-events'
 import { cn } from '@/lib/utils'
+import { useShellStore } from '@/stores/shell-store'
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60)
@@ -25,6 +36,7 @@ function formatDuration(seconds: number) {
 }
 
 export function RunsListPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const { search } = useLocation()
@@ -33,10 +45,17 @@ export function RunsListPage() {
   const modeFilter = searchParams.get('mode') ?? 'all'
   const statusFilter = searchParams.get('status') ?? 'all'
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-runs'],
     queryFn: fetchDemoRuns,
+    enabled: demoMode,
   })
+  const liveQuery = useRunsQuery()
+
+  const active = demoMode ? demoQuery : liveQuery
+  const runs: RunView[] | undefined = demoMode
+    ? demoQuery.data
+    : liveQuery.data?.map((r) => mapApiRun(r))
 
   const updateFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams)
@@ -48,7 +67,7 @@ export function RunsListPage() {
     setSearchParams(next)
   }
 
-  const filtered = (data ?? []).filter((r) => {
+  const filtered = (runs ?? []).filter((r) => {
     const matchesMode = modeFilter === 'all' || r.sourceMode === modeFilter
     const matchesStatus = statusFilter === 'all' || r.status === statusFilter
     const q = queryText.trim().toLowerCase()
@@ -57,7 +76,7 @@ export function RunsListPage() {
     return matchesMode && matchesStatus && matchesQuery
   })
 
-  const columns: ColumnDef<DemoRun, unknown>[] = [
+  const columns: ColumnDef<RunView, unknown>[] = [
     {
       accessorKey: 'runCode',
       header: 'Run Code',
@@ -117,7 +136,11 @@ export function RunsListPage() {
   return (
     <PageContainer
       title="Live Runs"
-      description="Search, sort, and inspect sequencing runs and simulated FASTQ replays (DEMO DATA fixtures)."
+      description={
+        demoMode
+          ? 'Search, sort, and inspect sequencing runs and simulated FASTQ replays (DEMO DATA fixtures).'
+          : 'Search, sort, and inspect sequencing runs and simulated FASTQ replays.'
+      }
       breadcrumbs={[{ label: 'StreamGuard', to: '/overview' }, { label: 'Live Runs' }]}
       actions={
         <Link
@@ -179,14 +202,18 @@ export function RunsListPage() {
         </div>
       </div>
 
-      {isLoading && <LoadingState label="Loading demo runs..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {active.isLoading && <LoadingState label="Loading runs..." />}
+      {active.isError && (
+        <ErrorState
+          message={(active.error as Error).message}
+          correlationId={(active.error as ApiClientError)?.correlationId}
+          onRetry={() => void active.refetch()}
+        />
       )}
-      {!isLoading && !isError && filtered.length === 0 && (
+      {!active.isLoading && !active.isError && filtered.length === 0 && (
         <EmptyState
           title="No runs match the selected filters"
-          description="Clear search or filter criteria to inspect available demo run fixtures."
+          description="Clear search or filter criteria, or create a run via the API."
           action={
             <Button size="sm" onClick={() => setSearchParams({})}>
               Reset Filters
@@ -194,7 +221,7 @@ export function RunsListPage() {
           }
         />
       )}
-      {!isLoading && !isError && filtered.length > 0 && (
+      {!active.isLoading && !active.isError && filtered.length > 0 && (
         <DataTable
           data={filtered}
           columns={columns}
@@ -284,22 +311,78 @@ const BATCH_COLUMNS: ColumnDef<DemoBatch, unknown>[] = [
 ]
 
 export function RunDetailPage() {
+  const demoMode = useShellStore((s) => s.demoMode)
   const { runId = 'demo-run-001' } = useParams()
   const location = useLocation()
   const [activeTab, setActiveTab] = useState<'monitor' | 'manifest'>('monitor')
   const returnSearch = (location.state as { returnSearch?: string } | null)?.returnSearch ?? ''
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const demoQuery = useQuery({
     queryKey: ['demo-run-detail', runId],
     queryFn: () => fetchDemoRunDetail(runId),
+    enabled: demoMode,
   })
+  const liveRunQuery = useRunQuery(runId)
+  const liveBatchesQuery = useRunBatchesQuery(runId)
+  const liveQcQuery = useRunQcQuery(runId)
+  const liveManifestQuery = useRunManifestQuery(runId)
+  const sse = useRunEventsStream(runId)
+
+  const isLoading = demoMode
+    ? demoQuery.isLoading
+    : liveRunQuery.isLoading || liveBatchesQuery.isLoading
+  const activeError = demoMode
+    ? demoQuery.error
+    : liveRunQuery.error ?? liveBatchesQuery.error
+
+  const data: DemoRunDetail | undefined = demoMode
+    ? demoQuery.data
+    : liveRunQuery.data
+      ? {
+          run: { ...mapApiRun(liveRunQuery.data), isDemoFixture: true },
+          qcSummary: {
+            acceptedReads: liveQcQuery.data?.accepted_reads ?? 0,
+            rejectedReads: liveQcQuery.data?.rejected_reads ?? 0,
+            medianLengthBp: Math.round(liveQcQuery.data?.median_length ?? 0) || 1,
+            medianQScore: liveQcQuery.data?.mean_q_score ?? 0,
+            queuedBatches: (liveBatchesQuery.data ?? []).filter((b) => b.status === 'queued').length,
+            processingBatches: (liveBatchesQuery.data ?? []).filter((b) => b.status === 'processing').length,
+            completedBatches: (liveBatchesQuery.data ?? []).filter((b) => b.status === 'completed').length,
+          },
+          stages: [
+            {
+              stage: 'FASTQ Batching',
+              status: liveBatchesQuery.data?.length ? 'healthy' : 'not_assessed',
+              avgLatencyMs: 0,
+              note: `${liveBatchesQuery.data?.length ?? 0} batch(es) persisted`,
+            },
+            {
+              stage: 'QC Summary',
+              status: liveQcQuery.data?.batches_completed ? 'healthy' : 'not_assessed',
+              avgLatencyMs: 0,
+              note: `${liveQcQuery.data?.batches_completed ?? 0} QC batch(es) completed`,
+            },
+          ],
+          throughput: [],
+          batches: (liveBatchesQuery.data ?? []).map(mapApiBatch),
+          manifest: {
+            inputFilename: String(
+              liveManifestQuery.data?.artifacts[0]?.source_uri ?? 'Registered run artifact',
+            ),
+            inputSha256: String(liveManifestQuery.data?.artifacts[0]?.sha256 ?? 'See artifact'),
+            batchSizeReads: liveBatchesQuery.data?.[0]?.read_count ?? 1,
+            pipelineVersion: liveRunQuery.data.pipeline_profile_id,
+            toolVersions: [],
+          },
+        }
+      : undefined
 
   return (
     <PageContainer
       title={`Run Monitor · ${data?.run.runCode ?? runId}`}
       description={
         data
-          ? `Sample ${data.run.sampleCode} · ${data.run.inputFormat.toUpperCase()} · Elapsed ${formatDuration(data.run.elapsedSeconds)} (DEMO DATA)`
+          ? `Sample ${data.run.sampleCode} · ${data.run.inputFormat.toUpperCase()}${demoMode ? ' (DEMO DATA)' : ''}`
           : 'Loading run details...'
       }
       breadcrumbs={[
@@ -312,11 +395,16 @@ export function RunDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <SourceModeBadge mode={data.run.sourceMode} />
             <StatusBadge status={data.run.status} />
+            {!demoMode && (
+              <Badge tone={sse.connectionState === 'connected' ? 'success' : 'warning'}>
+                SSE: {sse.connectionState}
+              </Badge>
+            )}
             <Button
               size="sm"
               variant="secondary"
               disabled
-              title="Pause requires live backend run-control capability (Prompt 09+)"
+              title="Pause requires live backend run-control capability"
             >
               <Pause className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Pause (API Offline)</span>
@@ -325,7 +413,7 @@ export function RunDetailPage() {
               size="sm"
               variant="secondary"
               disabled
-              title="Stop/Cancel requires live backend run-control capability (Prompt 09+)"
+              title="Stop/Cancel requires live backend run-control capability"
             >
               <Square className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Stop (API Offline)</span>
@@ -334,9 +422,29 @@ export function RunDetailPage() {
         )
       }
     >
+      {!demoMode && sse.sequenceGapDetected && (
+        <div
+          role="status"
+          className="rounded-xl border border-warning-border bg-warning-surface px-4 py-2 text-xs text-warning"
+        >
+          Event sequence gap detected on SSE stream; authoritative state was refetched from API.
+        </div>
+      )}
       {isLoading && <LoadingState label="Loading run monitor..." />}
-      {isError && (
-        <ErrorState message={(error as Error).message} onRetry={() => void refetch()} />
+      {activeError && (
+        <ErrorState
+          message={(activeError as Error).message}
+          correlationId={(activeError as ApiClientError)?.correlationId}
+          onRetry={() => {
+            if (demoMode) {
+              void demoQuery.refetch()
+            } else {
+              void liveRunQuery.refetch()
+              void liveBatchesQuery.refetch()
+              void liveQcQuery.refetch()
+            }
+          }}
+        />
       )}
 
       {data && (

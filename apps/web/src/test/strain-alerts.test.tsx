@@ -1,10 +1,15 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { QueryProvider } from '@/app/query-provider'
 import { appRoutes } from '@/app/router'
 import { ThemeProvider } from '@/app/theme-provider'
+import { useShellStore } from '@/stores/shell-store'
+
+beforeEach(() => {
+  useShellStore.setState({ demoMode: true })
+})
 
 function renderAt(initialPath: string) {
   const memoryRouter = createMemoryRouter(appRoutes, {
