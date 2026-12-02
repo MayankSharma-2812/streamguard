@@ -5,8 +5,9 @@ import { AlertDetailPage, AlertsListPage } from '@/features/alerts/alerts-routes
 import { AmRAnalysisPage } from '@/features/amr/amr-page'
 import { ExperimentDetailPage, ExperimentsListPage } from '@/features/experiments/experiments-routes'
 import { OverviewPage } from '@/features/overview/overview-page'
-import { RouteShellPage } from '@/features/placeholders/route-shell-page'
+import { ReferencesPage } from '@/features/references/references-page'
 import { NewRunPage, RunDetailPage, RunsListPage } from '@/features/runs/runs-routes'
+import { SettingsPage } from '@/features/settings/settings-page'
 import { StrainsAnalysisPage } from '@/features/strains/strains-page'
 import {
   SampleAmrTab,
@@ -53,28 +54,8 @@ export const appRoutes = [
       { path: 'alerts/:alertId', element: <AlertDetailPage /> },
       { path: 'experiments', element: <ExperimentsListPage /> },
       { path: 'experiments/:experimentId', element: <ExperimentDetailPage /> },
-      {
-        path: 'references',
-        element: (
-          <RouteShellPage
-            title="Reference Databases & Tools"
-            description="Inspect configured bioinformatics tool versions, reference releases, and checksums."
-            plannedPrompt="Prompt 06"
-            boundaryNote="Large reference databases are never downloaded automatically."
-          />
-        ),
-      },
-      {
-        path: 'settings',
-        element: (
-          <RouteShellPage
-            title="Settings"
-            description="Configure local data root, worker concurrency, replay defaults, and display density."
-            plannedPrompt="Prompt 06"
-            boundaryNote="All paths remain confined to the configured local data root."
-          />
-        ),
-      },
+      { path: 'references', element: <ReferencesPage /> },
+      { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
