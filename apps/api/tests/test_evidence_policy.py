@@ -6,14 +6,18 @@ All findings, QC metrics, and alerts in this file are SYNTHETIC_TEST_EVIDENCE
 
 import json
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from jsonschema import validate as jsonschema_validate
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.main import app
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import create_app
 from app.models.entities import (
     AmrCandidateFinding,
     Project,
@@ -188,13 +192,35 @@ def test_state_transitions_and_contradictory_or_missing_evidence() -> None:
     assert ev_validated.operational_severity == "high"
 
 
-def test_idempotent_aggregation_policy_change_and_acknowledgement_api() -> None:
-    """SYNTHETIC_TEST_EVIDENCE: DB aggregation, idempotency, policy change, and ack isolation."""
-    client = TestClient(app)
-    suffix = uuid.uuid4().hex[:8]
-    from app.db.session import engine
+@pytest.fixture()
+def evidence_env(tmp_path: Path) -> Iterator[tuple[Session, TestClient]]:
+    engine = create_engine(f"sqlite:///{tmp_path / 'evidence.db'}")
 
-    with Session(engine) as db:
+    @event.listens_for(engine, "connect")
+    def _fk(dbapi_conn: object, _rec: object) -> None:
+        cur = dbapi_conn.cursor()  # type: ignore[attr-defined]
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
+    Base.metadata.create_all(engine)
+    session_local = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = session_local()
+    test_app = create_app()
+    test_app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(test_app) as client:
+            yield db, client
+    finally:
+        db.close()
+
+
+def test_idempotent_aggregation_policy_change_and_acknowledgement_api(
+    evidence_env: tuple[Session, TestClient],
+) -> None:
+    """SYNTHETIC_TEST_EVIDENCE: DB aggregation, idempotency, policy change, and ack isolation."""
+    db, client = evidence_env
+    suffix = uuid.uuid4().hex[:8]
+    if True:
         proj = Project(name=f"synth-ev-proj-{suffix}", description="SYNTHETIC_TEST_EVIDENCE")
         db.add(proj)
         db.flush()
