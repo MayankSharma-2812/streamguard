@@ -107,6 +107,22 @@ class AnalysisAvailabilityRead(BaseModel):
     reason: str
 
 
+class RunQcSummaryRead(BaseModel):
+    run_id: uuid.UUID
+    status: Literal["available", "not_configured"]
+    batches_evaluated: int
+    profile_version: str | None
+    config_hash: str | None
+    total_reads: int
+    accepted_reads: int
+    rejected_reads: int
+    min_length: int | None
+    max_length: int | None
+    mean_q_score: float | None
+    ambiguous_base_rate: float | None
+    rejection_reasons: dict[str, int]
+
+
 class AlertRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

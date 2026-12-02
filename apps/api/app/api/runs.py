@@ -17,6 +17,7 @@ from app.models.entities import (
     BenchmarkResult,
     Experiment,
     InputArtifact,
+    QcSummary,
     ReadBatch,
     Sample,
     SequencingRun,
@@ -34,6 +35,7 @@ from app.schemas.contracts import (
     ReplayRequest,
     RunCreate,
     RunManifestRead,
+    RunQcSummaryRead,
     RunRead,
 )
 from app.schemas.research import SampleRead
@@ -274,11 +276,53 @@ async def stream_run_events(
     return EventSourceResponse(event_generator())
 
 
-@router.get("/runs/{run_id}/qc", response_model=AnalysisAvailabilityRead)
-def get_run_qc(run_id: uuid.UUID, db: DbSession) -> AnalysisAvailabilityRead:
+@router.get("/runs/{run_id}/qc", response_model=RunQcSummaryRead)
+def get_run_qc(run_id: uuid.UUID, db: DbSession) -> RunQcSummaryRead:
     _get_run_or_404(db, run_id)
-    return AnalysisAvailabilityRead(
-        stage="qc", status="not_configured", reason="QC worker is implemented in Prompt 10."
+    rows = list(db.scalars(select(QcSummary).where(QcSummary.run_id == run_id)))
+    if not rows:
+        return RunQcSummaryRead(
+            run_id=run_id,
+            status="not_configured",
+            batches_evaluated=0,
+            profile_version=None,
+            config_hash=None,
+            total_reads=0,
+            accepted_reads=0,
+            rejected_reads=0,
+            min_length=None,
+            max_length=None,
+            mean_q_score=None,
+            ambiguous_base_rate=None,
+            rejection_reasons={},
+        )
+
+    total = sum(r.total_reads for r in rows)
+    accepted = sum(r.accepted_reads for r in rows)
+    rejected = sum(r.rejected_reads for r in rows)
+    mins = [r.min_length for r in rows if r.min_length is not None]
+    maxs = [r.max_length for r in rows if r.max_length is not None]
+    q_vals = [r.mean_q_score for r in rows if r.mean_q_score is not None]
+    ambig_vals = [r.ambiguous_base_rate for r in rows if r.ambiguous_base_rate is not None]
+    reasons: dict[str, int] = {}
+    for r in rows:
+        for k, v in r.rejection_reasons_json.items():
+            reasons[k] = reasons.get(k, 0) + v
+
+    return RunQcSummaryRead(
+        run_id=run_id,
+        status="available",
+        batches_evaluated=len(rows),
+        profile_version=rows[-1].profile_version,
+        config_hash=rows[-1].config_hash,
+        total_reads=total,
+        accepted_reads=accepted,
+        rejected_reads=rejected,
+        min_length=min(mins) if mins else None,
+        max_length=max(maxs) if maxs else None,
+        mean_q_score=round(sum(q_vals) / len(q_vals), 2) if q_vals else None,
+        ambiguous_base_rate=round(sum(ambig_vals) / len(ambig_vals), 6) if ambig_vals else None,
+        rejection_reasons=reasons,
     )
 
 
