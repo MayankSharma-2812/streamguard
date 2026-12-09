@@ -134,3 +134,10 @@ npm run test:e2e
 ## Contributing & License
 
 Contributions follow a pull-request-first workflow on `main`. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for guidelines, and [LICENSE](LICENSE) for the MIT License.
+
+
+---
+
+## Citation
+
+If you use StreamGuard in your research, please cite it using [CITATION.cff](CITATION.cff). A JOSS-formatted manuscript draft is available in [paper/paper.md](paper/paper.md).
