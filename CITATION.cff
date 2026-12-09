@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+title: "StreamGuard: Reproducible Streaming Bioinformatics Platform for Incremental Nanopore Analysis"
+message: "If you use StreamGuard in your research, please cite it using the metadata from this file."
+type: software
+authors:
+  - family-names: Sharma
+    given-names: Mayank
+repository-code: "https://github.com/MayankSharma-2812/streamguard"
+url: "https://github.com/MayankSharma-2812/streamguard"
+license: MIT
+version: 0.1.0
+date-released: "2026-12-09"
+keywords:
+  - bioinformatics
+  - nanopore
+  - metagenomics
+  - antimicrobial-resistance
+  - streaming
+  - reproducibility
